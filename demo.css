@@ -1,0 +1,10 @@
+[hidden] { display: none !important; }
+.demo-source-frame { aspect-ratio: 16 / 9; }
+.frame canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.demo-play { position: absolute; left: 12px; bottom: 12px; }
+.character-pair canvas { width: 100%; height: 100%; object-fit: contain; }
+#assetCard:not(.character-card) .character-pair { grid-template-columns: minmax(0, 1fr); aspect-ratio: 16 / 9; }
+#demoDialog { position: relative; }
+#demoDialog .close { position: absolute; top: 16px; right: 16px; }
+#videoReferences .ref { display: flex; align-items: center; gap: 5px; }
+#prompt { background: transparent; }

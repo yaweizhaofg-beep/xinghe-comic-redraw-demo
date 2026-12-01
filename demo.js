@@ -56,12 +56,17 @@ function showStep(step) {
   viewNames.forEach((name, i) => { $(name).hidden = i !== step; });
   stepButtons.forEach((button, i) => {
     button.disabled = i > ep.unlocked;
+    button.classList.toggle('current',i===step);
     if (i === step) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   });
   $('back').hidden = step === 0;
   $('next').hidden = step === 2;
   $('next').disabled = ep.unlocked <= step;
+  $('next').textContent=step===1?'下一步 · 准备对白':'下一步';
+  $('worksSettings').hidden=step!==0;
+  $('clipSettings').hidden=step!==2;
+  $('clipListTitle').hidden=$('clipListItem').hidden=step!==2;
   if (step === 1) showAsset();
   if (step === 2) {
     updatePrompt();
@@ -74,15 +79,22 @@ function showEpisode(index) {
   state.episode = index;
   state.type = '角色';
   const ep=currentEpisode();
-  episodeButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+  episodeButtons.forEach((button,i)=>{
+    button.classList.toggle('selected',i===index);
+    button.setAttribute('aria-pressed',String(i===index));
+  });
   $('parse').disabled=ep.parsing;
   $('generateAssets').disabled=ep.assetJob;
   $('generateVideo').disabled=ep.videoJob;
   $('videoStatus').textContent=ep.video?'演示新片已就绪。点击「同步播放」对比。':'';
-  $('jsonDetails').hidden=!ep.analysis;
+  $('json').hidden=true;
+  $('jsonToggle').disabled=$('downloadAnalysis').disabled=!ep.analysis;
+  $('parseBadge').textContent=ep.analysis?'✓ 已生成 JSON 资产':'等待解析';
   $('json').textContent=ep.analysis?JSON.stringify(ep.analysis,null,2):'';
   $('parseStatus').textContent=ep.parsing?'正在解析…':ep.analysis?'已生成本集解析 JSON。':
     '已载入《'+ep.source.title+'》。点击「解析原片」查看镜头与资产。';
+  $('episodeCaption').textContent='第 '+(index+1)+' 集 · '+ep.source.title+'　6.0s';
+  $('clipCaption').textContent=ep.source.title+'　0.0s – 6.0s';
   drawScene($('sourceFrame'),'source',index===1?2:0);
   showStep(0);
 }
@@ -158,9 +170,13 @@ function showAsset() {
   const card = state.type==='道具'?ep.source.objects[0]:assets[state.type];
   const owner=pictures.get(card.id);
   $('assetName').textContent = assetTitle(card);
+  $('originalAssetName').textContent=card.englishName?card.name:'';
   $('assetDescription').textContent = card.description;
   const canvas = $('assetFrame');
   $('originalAsset').hidden = state.type!=='角色';
+  $('assetCard').classList.toggle('character-card',state.type==='角色');
+  $('demoAssets').classList.toggle('character-assets',state.type==='角色');
+  $('demoAddAsset').textContent='＋ 新增'+state.type;
   if(state.type==='角色')drawScene($('originalAssetFrame'),'source',state.episode===1?2:0.8);
   canvas.hidden = owner===undefined;
   $('waitingArt').hidden = owner!==undefined;
@@ -168,7 +184,11 @@ function showAsset() {
     owner!==state.episode?'已复用第 '+(owner+1)+' 集的主图。':'本集主图已就绪。';
   $('generateAssets').disabled=ep.assetJob||sampleAssets(ep.source).every(asset=>pictures.has(asset.id));
   canvas.setAttribute('aria-label', assetTitle(card) + '演示主图');
-  filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.type === state.type)));
+  filters.forEach(button=>{
+    const selected=button.dataset.type===state.type;
+    button.classList.toggle('selected',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  });
   if (owner===undefined) return;
   setSize(canvas, $('imageRatio').value);
   const ctx = canvas.getContext('2d');
@@ -204,7 +224,7 @@ function showAsset() {
 }
 function updatePrompt() {
   const ep=currentEpisode();
-  if(ep.prompt!==null){$('prompt').value=ep.prompt;return}
+  if(ep.prompt!==null){$('prompt').value=ep.prompt;highlightPrompt();return}
   const parsedSample=ep.analysis||ep.source;
   const cue = parsedSample.audio_cues[0];
   const line = $('language').value === 'en' ? cue.english : cue.text;
@@ -217,20 +237,34 @@ function updatePrompt() {
       '镜头' + (index + 1) + '（' + shot.start + '–' + shot.end + ' 秒）：' + shot.action.replace(/@?旅人/g,'@'+actor)),
     '对白：@'+actor+' · ' + line
   ].join('\n');
+  highlightPrompt();
+}
+function highlightPrompt(){
+  $('roleMirror').innerHTML=$('prompt').value.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[char])
+    .replace(/@(?:Alex Bennett|郊外车站|未拆封的信|站台时刻表)/g,'<mark>$&</mark>')+'\n';
 }
 function renderVideoReferences(){
-  const assetsByType=[['角色',...currentEpisode().source.characters],['场景',...currentEpisode().source.scenes],['道具',...currentEpisode().source.objects]];
-  $('videoReferences').innerHTML=assetsByType.flatMap(([type,...items])=>items.map(asset=>{
-    const ready=pictures.has(asset.id);
-    return '<label><input type="checkbox" '+(ready?'checked':'disabled')+'> '+type+' · '+assetTitle(asset)+(ready?'':' <small>待生成</small>')+'</label>';
-  })).join('');
+  $('videoReferences').innerHTML='<button class="ref-add" data-demo-tool="refs">＋</button>'+
+    referenceOptions().map(({asset,ready})=>'<div class="ref-tile"><small>'+assetTitle(asset)+(ready?'':' · 待生成')+'</small></div>').join('');
+}
+function referenceOptions(){
+  const source=currentEpisode().source;
+  return [['角色',source.characters],['场景',source.scenes],['道具',source.objects]].flatMap(([type,items])=>
+    items.map(asset=>({type,asset,ready:pictures.has(asset.id)})));
+}
+function referenceDialog(confirm){
+  const choices=referenceOptions().map(({type,asset,ready})=>
+    '<label class="ref"><input type="checkbox" '+(ready?'checked':'disabled')+'> '+type+' · '+assetTitle(asset)+(ready?'':' · 待生成')+'</label>').join('');
+  openDemoDialog(confirm?'提交视频转绘':'参考素材','<div class="stack" id="demoReferenceOptions">'+choices+'</div>'+
+    (confirm?'<p class="note">使用所选参考图生成演示片段。</p><button id="confirmDemoVideo" class="primary">使用提示词和参考图生成</button><p id="demoReferenceStatus" role="status"></p>':''));
+  if(confirm)$('confirmDemoVideo').onclick=generateDemoVideo;
 }
 function setTextService(service) {
   textService = service;
   $('textKey').value = '';
   $('clearText').hidden = !service;
   $('textStatus').textContent = service ? '配置已应用 · ' + service.endpoint.hostname : '未配置，使用演示解析。';
-  $('parse').textContent = service ? '调用文本解析（计费）' : '解析原片';
+  $('parse').textContent = service ? '调用文本解析（计费）' : '解析原片 · 生成 JSON';
   $('parse').disabled = currentEpisode().parsing;
   $('parseStatus').textContent = service ? '已配置文本服务，可调用接口整理样例。' : '可点击「解析原片」查看预置结果。';
 }
@@ -314,6 +348,8 @@ function previewVideo() {
   canvas.hidden = !ep.video;
   $('waitingVideo').hidden = ep.video;
   $('playCompare').disabled = !ep.video||!!compareAnimation;
+  $('refreshDemo').disabled=!ep.video;
+  $('demoHistory').textContent=ep.video?'演示版本 1 · 生成完成':'尚无版本';
   if (!ep.video) return;
   setSize(canvas, $('videoRatio').value);
   drawScene(canvas, $('style').value);
@@ -361,7 +397,8 @@ $('parse').onclick = async () => {
     ep.unlocked=Math.max(ep.unlocked,sampleAssets(result).some(asset=>pictures.has(asset.id))?2:1);
     if(ep!==currentEpisode())return;
     $('json').textContent = JSON.stringify(ep.analysis, null, 2);
-    $('jsonDetails').hidden = false;
+    $('jsonToggle').disabled=$('downloadAnalysis').disabled=false;
+    $('parseBadge').textContent='✓ 已生成 JSON 资产';
     $('parseStatus').textContent = (service ? '文本解析完成' : '演示解析完成') + ' · 2 个镜头 · 1 个角色 · 1 个场景 · 1 个道具'+(reused?' · 复用 '+reused+' 项资产':'');
     showStep(state.step);
   } catch (error) {
@@ -381,20 +418,22 @@ $('generateAssets').onclick = async () => {
   ep.unlocked=2;
   if(ep===currentEpisode())showStep(state.step);
 };
-$('generateVideo').onclick = async () => {
+$('generateVideo').onclick = () => referenceDialog(true);
+async function generateDemoVideo(){
   if (!$('prompt').value.trim()) {
-    $('videoStatus').textContent = '请先填写视频提示词。';
+    $('demoReferenceStatus').textContent = '请先填写视频提示词。';
     return;
   }
-  const selected=$('videoReferences').querySelectorAll('input:checked:not(:disabled)').length;
+  const selected=$('demoReferenceOptions').querySelectorAll('input:checked:not(:disabled)').length;
   if(!selected){
-    $('videoStatus').textContent='请勾选至少一张可用参考图。';
+    $('demoReferenceStatus').textContent='请勾选至少一张可用参考图。';
     return;
   }
   const ep=currentEpisode();
   ep.videoJob=true;
   ep.videoRefs=selected;
   $('generateVideo').disabled = true;
+  $('demoDialog').close();
   $('videoStatus').textContent = '正在准备演示新片…';
   await delay();
   ep.videoJob=false;
@@ -403,7 +442,7 @@ $('generateVideo').onclick = async () => {
   previewVideo();
   $('videoStatus').textContent = '演示新片已就绪，使用 '+ep.videoRefs+' 张参考图。点击「同步播放」对比。';
   $('generateVideo').disabled = false;
-};
+}
 $('playSource').onclick = () => {
   if (sourceAnimation) return;
   const ep=currentEpisode();
@@ -421,14 +460,112 @@ $('playCompare').onclick = () => {
   $('playCompare').disabled = true;
   animate(time => {
     if(ep!==currentEpisode())return;
-    drawScene($('originalFrame'), 'source', time);
+    if($('sync').checked)drawScene($('originalFrame'), 'source', time);
     drawScene($('redrawFrame'), $('style').value, time);
   }, () => {
     compareAnimation = 0;
     $('playCompare').disabled = !currentEpisode().video;
   });
 };
-$('prompt').oninput = () => { currentEpisode().prompt=$('prompt').value; };
+$('prompt').oninput = () => { currentEpisode().prompt=$('prompt').value;highlightPrompt(); };
+$('prompt').onscroll=()=>{$('roleMirror').scrollTop=$('prompt').scrollTop;};
 for (const id of ['language','style','imageRatio','videoRatio']) {
   $(id).onchange = () => { updatePrompt(); showAsset(); previewVideo(); };
 }
+
+const toolGlyphs={
+  episodes:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-10h4m-4 4h4"/>',
+  upload:'<path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  batch:'<rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10m-5-13h5m-5 4h5"/>',
+  refs:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 17 5-4 3 3 4-5 6 7"/>',
+  people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 2a5 5 0 0 1 3 5v2"/>',
+  scene:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 6-6 5 5 2-2 5 5"/><circle cx="16" cy="8" r="1"/>',
+  object:'<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5m-9 5v8"/>',
+  bills:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6"/>',
+  settings:'<path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 4v4m8 2v4M6 16v4"/>'
+ };
+function dockButton(action,label,icon,extra=''){
+  return '<button class="dock-tool" data-demo-tool="'+action+'" aria-label="'+label+'" data-tooltip="'+label+'" '+extra+'>'+
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+toolGlyphs[icon]+'</svg></button>';
+}
+function openDemoDialog(title,content){
+  $('demoModal').innerHTML='<h2>'+title+'</h2>'+content;
+  if(!$('demoDialog').open)$('demoDialog').showModal();
+}
+$('demoTools').innerHTML=
+  dockButton('episodes','剧集列表','episodes','aria-pressed="true"')+dockButton('upload','上传剧集','upload')+
+  dockButton('batch','批量工具','batch')+
+  '<div class="dock-assets">'+dockButton('角色','角色资产','people')+dockButton('场景','场景资产','scene')+
+  dockButton('道具','道具资产','object')+'</div>'+dockButton('bills','星核账单','bills')+
+  '<div class="dock-settings">'+dockButton('settings','模型设置','settings')+'</div>';
+document.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-demo-tool]');
+  const action=trigger?.dataset.demoTool;
+  if(!action)return;
+  if(action==='episodes'){
+    const collapsed=$('work').classList.toggle('episodes-collapsed');
+    trigger.setAttribute('aria-pressed',String(!collapsed));
+  }else if(action==='settings'){
+    $('dialog').showModal();
+  }else if(action==='refs'){
+    referenceDialog(false);
+  }else if(action==='batch'){
+    openDemoDialog('批量工具','<div class="stack"><button id="demoBatchParse">解析两集样例</button><button id="demoBatchImages">批量生成本集图片</button></div>');
+    $('demoBatchParse').onclick=()=>{
+      for(const ep of episodes){
+        ep.analysis=ep.source;
+        ep.unlocked=Math.max(ep.unlocked,sampleAssets(ep.source).some(asset=>pictures.has(asset.id))?2:1);
+      }
+      $('demoDialog').close();
+      showEpisode(state.episode);
+      $('parseStatus').textContent='两集样例均已生成解析 JSON。';
+    };
+    $('demoBatchImages').onclick=()=>{
+      if(currentEpisode().unlocked<1){
+        openDemoDialog('批量工具','<p>请先解析本集。</p>');
+        return;
+      }
+      $('demoDialog').close();
+      showStep(1);
+      $('generateAssets').click();
+    };
+  }else if(Object.hasOwn(assets,action)){
+    state.type=action;
+    if(currentEpisode().unlocked<1){
+      openDemoDialog(action+'资产','<p>请先解析本集样例。</p>');
+      return;
+    }
+    showStep(1);
+  }else if(action==='bills'){
+    openDemoDialog('星核账单','<p>图片和视频演示无需积分。</p>');
+  }else{
+    openDemoDialog(action==='upload'?'上传剧集':'新增资产','<p>公开体验使用内置的两集样例。可切换剧集查看资产和分镜。</p>');
+  }
+});
+for(const tab of document.querySelectorAll('[data-model-tab]')){
+  tab.onclick=()=>{
+    const isText=tab.dataset.modelTab==='text';
+    for(const item of document.querySelectorAll('[data-model-tab]'))item.setAttribute('aria-selected',String(item===tab));
+    $('textPanel').hidden=!isText;
+    $('demoModelNotice').hidden=isText;
+    $('demoModelNotice').textContent=tab.textContent+'生成使用演示结果。';
+  };
+}
+$('jsonToggle').onclick=()=>{
+  $('json').hidden=!$('json').hidden;
+  $('jsonToggle').textContent=$('json').hidden?'查看 JSON 结构':'收起 JSON 结构';
+};
+$('projectName').oninput=()=>{$('title').textContent=$('projectName').value.trim()||'未命名作品';};
+$('refreshDemo').onclick=()=>{$('videoStatus').textContent='演示任务已生成。';};
+$('assetDetails').onclick=()=>{
+  openDemoDialog($('assetName').textContent,'<p id="detailsDescription"></p>');
+  $('detailsDescription').textContent=$('assetDescription').textContent;
+};
+$('downloadAnalysis').onclick=()=>{
+  const analysis=currentEpisode().analysis;
+  if(!analysis)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(analysis,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=analysis.title+'.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};

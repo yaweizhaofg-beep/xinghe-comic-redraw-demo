@@ -2,89 +2,128 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>星核耀火 · 漫剧转绘体验</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
-  <link rel="stylesheet" href="style.css?v=2">
-  <script src="demo.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=studio-3">
+  <link rel="stylesheet" href="demo.css?v=studio-3">
+  <script src="demo.js?v=studio-3" defer></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="./"><span>◇</span> 星核耀火 <small>漫剧转绘</small></a>
-    <nav aria-label="转绘步骤">
-      <button type="button" data-step="0" aria-current="step">① 原片输入</button>
-      <button type="button" data-step="1" disabled>② 资产确认</button>
-      <button type="button" data-step="2" disabled>③ 片段编辑</button>
-    </nav>
-  </header>
-  <div class="workspace">
-    <aside class="episode" aria-label="样例剧集">
-      <p>样例剧集</p>
-      <button type="button" data-episode="0" aria-pressed="true">第 1 集 <small>车站来信</small></button>
-      <button type="button" data-episode="1" aria-pressed="false">第 2 集 <small>站台等候</small></button>
-    </aside>
-    <main>
-      <div class="step" id="source">
-        <div class="section-heading"><h1>原片输入</h1><button class="primary" id="parse">解析原片</button></div>
-        <div class="film">
-          <canvas width="960" height="540" id="sourceFrame" aria-label="样例原片。清晨车站，一位旅人手持信件等待。"></canvas>
-          <button class="play" id="playSource">播放原片</button>
+<header>
+  <div class="brand">星核耀火 <small>/ 漫剧转绘</small></div>
+  <nav id="steps" aria-label="转绘步骤">
+    <button type="button" data-step="0" class="current" aria-current="step"><i>1</i> 原片输入</button>
+    <button type="button" data-step="1" disabled><i>2</i> 资产确认</button>
+    <button type="button" data-step="2" disabled><i>3</i> 片段编辑</button>
+  </nav>
+  <div class="actions"><span id="navigation"><button id="back" hidden>上一步</button><button id="next" class="primary" disabled>下一步</button></span></div>
+</header>
+<main><div id="work">
+  <aside class="rail" aria-label="剧集">
+    <h3>剧集</h3>
+    <div class="episode-row"><button type="button" data-episode="0" class="selected" aria-pressed="true">第 1 集</button></div>
+    <div class="episode-row"><button type="button" data-episode="1" aria-pressed="false">第 2 集</button></div>
+    <button type="button" class="add episode-upload" data-demo-tool="upload">＋ 上传剧集</button>
+    <h3 id="clipListTitle" hidden>片段</h3><button id="clipListItem" class="selected" hidden>片段 1<small>0.0s – 6.0s</small></button>
+  </aside>
+
+  <section class="stage stack" id="source">
+    <div class="line"><h2>原片输入</h2><button data-demo-tool="upload">上传视频</button></div>
+    <label class="field">作品名称<input id="projectName" value="车站来信"></label>
+    <section class="parse-panel">
+      <div class="line"><div><h3>视频解析技能</h3><small>剧情、镜头、角色、场景、道具和声音先拆成 JSON。</small></div>
+        <div class="parse-actions"><div class="task-action"><button class="primary" id="parse">解析原片 · 生成 JSON</button><small class="points-estimate">演示无需积分</small></div></div>
+      </div>
+      <div class="parse-status"><b id="parseBadge">等待解析</b><small id="parseStatus" role="status">已载入《车站来信》。可解析内置样例。</small></div>
+      <button class="mini" id="jsonToggle" disabled>查看 JSON 结构</button>
+      <pre id="json" class="json-preview" hidden></pre>
+    </section>
+    <div class="frame demo-source-frame">
+      <canvas width="960" height="540" id="sourceFrame" aria-label="样例原片"></canvas>
+      <span class="flag">预置原片</span>
+      <button class="demo-play" id="playSource">播放原片</button>
+    </div>
+    <div class="line"><small id="episodeCaption">第 1 集 · 车站来信　6.0s</small></div>
+  </section>
+
+  <section class="stage asset-stage stack" id="assets" hidden>
+    <div class="line"><h2>资产确认</h2><div class="asset-page-actions"><button class="primary" id="generateAssets">批量生成本集图片</button></div></div>
+    <div class="tabs" aria-label="资产分类">
+      <button type="button" data-type="角色" class="selected" aria-pressed="true">角色 · 1</button>
+      <button type="button" data-type="场景" aria-pressed="false">场景 · 1</button>
+      <button type="button" data-type="道具" aria-pressed="false">道具 · 1</button>
+    </div>
+    <div class="assets character-assets" id="demoAssets">
+      <article id="assetCard" class="asset character-card">
+        <div class="character-pair">
+          <div class="original-character" id="originalAsset"><canvas width="320" height="320" id="originalAssetFrame"></canvas><span class="character-frame-label">原</span></div>
+          <div class="redrawn-character"><canvas width="640" height="360" id="assetFrame"></canvas><div class="empty" id="waitingArt">待生成主图</div><span class="character-frame-label">新</span></div>
         </div>
-        <p class="status" id="parseStatus" role="status">已载入《车站来信》。点击「解析原片」查看预置的镜头与资产。</p>
-        <details id="jsonDetails" hidden><summary>查看解析 JSON</summary><pre id="json"></pre></details>
-      </div>
-      <div class="step" id="assets" hidden>
-        <div class="section-heading"><h1>资产确认</h1><button class="primary" id="generateAssets">生成本集主图</button></div>
-        <div class="filters" aria-label="资产分类">
-          <button type="button" data-type="角色" aria-pressed="true">角色 · 1</button>
-          <button type="button" data-type="场景" aria-pressed="false">场景 · 1</button>
-          <button type="button" data-type="道具" aria-pressed="false">道具 · 1</button>
-        </div>
-        <article id="assetCard" class="asset">
-          <div class="asset-pair">
-            <figure id="originalAsset"><figcaption>原</figcaption><canvas width="320" height="320" id="originalAssetFrame"></canvas></figure>
-            <figure><figcaption>新</figcaption><canvas width="640" height="360" id="assetFrame"></canvas><p class="asset-placeholder" id="waitingArt">待生成主图</p></figure>
-          </div>
-          <div class="asset-copy"><h2 id="assetName"></h2><p id="assetDescription"></p></div>
-        </article>
-        <p class="status" id="assetStatus" role="status">生成主图后，可切换分类查看三类参考图。</p>
-      </div>
-      <div class="step" id="editor" hidden>
-        <div class="section-heading"><h1>片段编辑</h1><button class="primary" id="generateVideo">生成演示片段</button></div>
-        <div class="comparison">
-          <figure><figcaption>原片</figcaption><canvas id="originalFrame" width="640" height="360" aria-label="样例原片预览"></canvas></figure>
-          <figure><figcaption>新片</figcaption><canvas id="redrawFrame" width="640" height="360" aria-label="样例转绘新片预览"></canvas><p id="waitingVideo">等待生成</p></figure>
-        </div>
-        <button id="playCompare" disabled>同步播放</button>
-        <fieldset><legend>本次参考图</legend><div id="videoReferences" class="reference-list"></div></fieldset>
-        <label class="prompt">视频提示词<textarea id="prompt" rows="5"></textarea></label>
-        <p class="status" id="videoStatus" role="status"></p>
-      </div>
-      <div class="step-footer"><button id="back" hidden>上一步</button><button id="next" class="primary" disabled>下一步</button></div>
-    </main>
-    <aside class="settings" aria-label="作品设置">
-      <h2>作品设置</h2>
-      <label>目标语言<select id="language"><option value="en">英语</option><option value="zh">中文</option></select></label>
-      <label>风格<select id="style"><option value="warm">暖色电影</option><option value="cool">冷色悬疑</option></select></label>
-      <div class="ratios">
-        <label>图片比例<select id="imageRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
-        <label>视频比例<select id="videoRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
-      </div>
-      <details class="text-settings">
-        <summary>模型设置</summary>
-        <h3>文本服务</h3>
-        <form id="textSettings">
-          <label>API 基础地址<input id="textBase" type="url" required value="https://ai-tools.xingyao-mcn.cn/openapi/text/overseas/v1"></label>
-          <label>文本模型<input id="textModel" required maxlength="160" placeholder="填写账号已开通的模型编码"></label>
-          <label>API Key<input id="textKey" type="password" required autocomplete="off" spellcheck="false"></label>
-          <div class="filters"><button type="submit">应用配置</button><button type="button" id="clearText" hidden>清除</button></div>
-        </form>
-        <p class="note" id="textStatus" role="status">未配置，使用演示解析。</p>
-        <p class="note">密钥仅在当前页面内存中，刷新后清除。点解析时，浏览器直接请求你填写的 HTTPS 接口。供应商可能计费。</p>
-      </details>
-      <p class="note">公开体验版使用内置样例。图片与视频生成使用模拟结果。</p>
-    </aside>
+        <div class="character-meta"><button class="inner asset-edit" id="assetDetails"><small id="originalAssetName"></small><strong id="assetName"></strong></button></div>
+      </article>
+      <button class="asset add-asset" id="demoAddAsset" data-demo-tool="add">＋ 新增角色</button>
+    </div>
+    <p id="assetDescription" hidden></p><small id="assetStatus" role="status"></small>
+  </section>
+
+  <section class="stage stack" id="editor" hidden>
+    <div class="line clip-header"><h2>片段 1</h2><div class="clip-toolbar" role="group" aria-label="片段操作">
+      <button class="mini" id="refreshDemo" disabled>刷新任务</button><label class="sync clip-sync"><input id="sync" type="checkbox" checked> 同步播放</label>
+    </div></div>
+    <div class="pair">
+      <div class="frame"><canvas id="originalFrame" width="640" height="360" aria-label="原片预览"></canvas><span class="flag">原片</span></div>
+      <div class="frame"><canvas id="redrawFrame" width="640" height="360" aria-label="新片预览"></canvas><div class="empty" id="waitingVideo">此片段尚无采用版本</div><span class="flag">新片</span></div>
+    </div>
+    <div class="line"><small id="clipCaption">车站来信　0.0s – 6.0s</small><button id="playCompare" class="mini" disabled>播放对照</button></div>
+    <details class="fold"><summary>历史记录</summary><div class="stack"><small id="demoHistory">尚无版本</small></div></details>
+  </section>
+
+  <aside class="inspector stack" id="worksSettings" aria-label="作品设置">
+    <h2>作品设置</h2>
+    <label class="field">目标语言<select id="language"><option value="en">英语</option><option value="zh">中文</option></select></label>
+    <label class="field">风格选择<select id="style"><option value="warm">欧美真人风格</option><option value="cool">东南亚真人风格</option></select></label>
+    <label class="field">图片模型<select><option>演示图片模型</option></select></label>
+    <label class="field">视频模型<select><option>演示视频模型</option></select></label>
+    <div class="project-ratios">
+      <label class="field">图片比例<select id="imageRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
+      <label class="field">视频比例<select id="videoRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
+    </div>
+  </aside>
+  <aside class="inspector stack" id="clipSettings" hidden>
+    <h2>多参生视频</h2>
+    <div class="submitbar"><small>演示视频模型</small><div class="task-action"><button class="primary wide" id="generateVideo">生成</button><small class="points-estimate">演示无需积分</small></div>
+      <small id="videoStatus" role="status"></small></div>
+    <div><h3>参考素材</h3><div id="videoReferences" class="references"></div></div>
+    <label class="field">提示词<span class="role-editor"><span id="roleMirror" aria-hidden="true"></span><textarea id="prompt" rows="10"></textarea></span></label>
+  </aside>
+  <aside class="tool-dock" id="demoTools" aria-label="快捷工具"></aside>
+</div></main>
+<footer><span id="title">车站来信</span><span>● 公开体验</span><details class="project-menu"><summary>工程 ▴</summary><div><button id="downloadAnalysis" disabled>导出演示 JSON</button></div></details></footer>
+
+<dialog id="demoDialog"><form method="dialog"><button aria-label="关闭" class="close">×</button></form><div id="demoModal"></div></dialog>
+<dialog id="dialog" class="model-drawer" aria-labelledby="textSettingsTitle">
+  <form method="dialog"><button aria-label="关闭模型设置" class="close">×</button></form>
+  <div id="modal">
+    <h2 id="textSettingsTitle">模型设置</h2>
+    <div class="settings-tabs" role="tablist" aria-label="模型类型">
+      <button type="button" data-model-tab="image" role="tab" aria-selected="false">图片</button>
+      <button type="button" data-model-tab="video" role="tab" aria-selected="false">视频</button>
+      <button type="button" data-model-tab="text" role="tab" aria-selected="true">文本</button>
+    </div>
+    <p id="demoModelNotice" hidden></p>
+    <div id="textPanel">
+      <h3>文本供应商与模型</h3>
+      <form id="textSettings">
+        <label class="field">文本 API 基础地址<input id="textBase" type="url" required value="https://ai-tools.xingyao-mcn.cn/openapi/text/overseas/v1"></label>
+        <label class="field">文本模型编码<input id="textModel" required maxlength="160" placeholder="填写账号已开通的模型编码"></label>
+        <label class="field">文本 API Key<input id="textKey" type="password" required autocomplete="off" spellcheck="false"></label>
+        <div class="settings-save"><button type="submit" class="primary">应用配置</button><button type="button" id="clearText" hidden>清除</button></div>
+      </form>
+      <p class="note" id="textStatus" role="status">未配置，使用演示解析。</p>
+      <p class="note">密钥保留在当前页面，刷新后清除。调用由供应商计费。</p>
+    </div>
   </div>
-  <footer>星核耀火 · 公开体验</footer>
+</dialog>
 </body>
 </html>

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>星核耀火 · 漫剧转绘体验</title>
   <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
-  <link rel="stylesheet" href="style.css">
-  <script src="demo.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script src="demo.js?v=2" defer></script>
 </head>
 <body>
   <header class="top">
@@ -18,7 +18,11 @@
     </nav>
   </header>
   <div class="workspace">
-    <aside class="episode"><p>样例剧集</p><strong>第 1 集</strong><span>车站来信</span></aside>
+    <aside class="episode" aria-label="样例剧集">
+      <p>样例剧集</p>
+      <button type="button" data-episode="0" aria-pressed="true">第 1 集 <small>车站来信</small></button>
+      <button type="button" data-episode="1" aria-pressed="false">第 2 集 <small>站台等候</small></button>
+    </aside>
     <main>
       <div class="step" id="source">
         <div class="section-heading"><h1>原片输入</h1><button class="primary" id="parse">解析原片</button></div>
@@ -37,7 +41,10 @@
           <button type="button" data-type="道具" aria-pressed="false">道具 · 1</button>
         </div>
         <article id="assetCard" class="asset">
-          <canvas width="640" height="360" id="assetFrame"></canvas>
+          <div class="asset-pair">
+            <figure id="originalAsset"><figcaption>原</figcaption><canvas width="320" height="320" id="originalAssetFrame"></canvas></figure>
+            <figure><figcaption>新</figcaption><canvas width="640" height="360" id="assetFrame"></canvas><p class="asset-placeholder" id="waitingArt">待生成主图</p></figure>
+          </div>
           <div class="asset-copy"><h2 id="assetName"></h2><p id="assetDescription"></p></div>
         </article>
         <p class="status" id="assetStatus" role="status">生成主图后，可切换分类查看三类参考图。</p>
@@ -49,6 +56,7 @@
           <figure><figcaption>新片</figcaption><canvas id="redrawFrame" width="640" height="360" aria-label="样例转绘新片预览"></canvas><p id="waitingVideo">等待生成</p></figure>
         </div>
         <button id="playCompare" disabled>同步播放</button>
+        <fieldset><legend>本次参考图</legend><div id="videoReferences" class="reference-list"></div></fieldset>
         <label class="prompt">视频提示词<textarea id="prompt" rows="5"></textarea></label>
         <p class="status" id="videoStatus" role="status"></p>
       </div>

@@ -32,6 +32,8 @@ button:not(:disabled):hover { border-color: var(--accent); }
 .episode p, .episode span, .note, .status, footer { color: var(--soft); font-size: .86rem; }
 .episode strong, .episode span { display: block; }
 .episode strong { color: #ffc291; }
+.episode button { display: block; width: 100%; margin-bottom: 8px; text-align: left; }
+.episode button small { display: block; color: var(--soft); }
 .settings { border-left: 1px solid var(--border); }
 main { min-width: 0; padding: 20px clamp(16px, 3vw, 42px); }
 h1 { margin: 0; font-size: 1.38rem; }
@@ -47,7 +49,17 @@ select, textarea, input { min-width: 0; width: 100%; }
 textarea { resize: vertical; }
 .ratios, .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .filters { margin-bottom: 14px; }
-.asset { max-width: 460px; }
+.asset { max-width: 620px; }
+.asset-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 6px; padding: 6px; }
+.asset-pair:has(#originalAsset[hidden]) { grid-template-columns: 1fr; }
+.asset-pair figure { display: flex; flex-direction: column; }
+.asset-pair canvas { flex: 1; }
+.asset-placeholder { color: var(--soft); margin: auto; padding: 14px; }
+.reference-list { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.reference-list label { display: flex; align-items: center; gap: 5px; margin: 0; }
+.reference-list input { width: auto; }
+.reference-list small { color: var(--soft); }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 14px 0 0; }
 .asset-copy, figcaption, #waitingVideo { padding: 10px 12px; }
 .asset-copy p { margin: 0; color: var(--soft); }
 figcaption { font-weight: 650; }
@@ -58,7 +70,8 @@ pre { max-height: 240px; overflow: auto; padding: 12px; background: #181920; bor
 footer { border-top: 1px solid var(--border); border-bottom: 0; }
 @media (max-width: 760px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
-  .episode { display: none; }
+  .episode { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-block: 8px; }
+  .episode button { width: auto; margin: 0; }
   .settings { border: 1px solid var(--border); border-inline: 0; }
   .top { gap: 10px; padding-inline: 16px; }
   canvas { max-height: 42vh; }

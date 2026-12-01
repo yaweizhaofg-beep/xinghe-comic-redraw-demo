@@ -2,12 +2,14 @@
 const $ = id => document.getElementById(id);
 const stepButtons = [...document.querySelectorAll('[data-step]')];
 const filters = [...document.querySelectorAll('[data-type]')];
+const episodeButtons = [...document.querySelectorAll('[data-episode]')];
 const assets = {
-  角色: {name: '旅人', description: '深色长外套，手持一封信。'},
-  场景: {name: '郊外车站', description: '清晨的空站台，远山与低角度晨光。'},
-  道具: {name: '未拆封的信', description: '奶白色信封，封口留有红色火漆。'}
+  角色: {id: 'traveler', name: '旅人', englishName: 'Alex Bennett', description: '深色长外套，来到站台等车。'},
+  场景: {id: 'station', name: '郊外车站', description: '清晨的空站台，远山与低角度晨光。'},
+  道具: {id: 'letter', name: '未拆封的信', description: '奶白色信封，封口留有红色火漆。'}
 };
 const sample = {
+  title: '车站来信',
   summary: '天亮前，一位旅人带着未拆封的信，来到郊外车站等车。',
   shots: [
     {start: 0, end: 3, action: '远景建立山间站台。旅人从左侧走入。'},
@@ -16,10 +18,27 @@ const sample = {
   characters: [assets.角色],
   scenes: [assets.场景],
   objects: [assets.道具],
-  audio_cues: [{start: 4.5, end: 6, speaker: '旅人', text: '我赶上了。'}]
+  audio_cues: [{start: 4.5, end: 6, speaker: '旅人', text: '我赶上了。', english: 'I made it.'}]
 };
-const state = {step: 0, unlocked: 0, type: '角色', art: false, video: false, promptCustomized: false};
-let textService = null, parsedSample = sample;
+const timetable = {id: 'timetable', name: '站台时刻表', description: '站台边的深色时刻表牌。'};
+const sequel = {
+  ...sample,
+  title: '站台等候',
+  summary: '旅人留在同一座车站，确认时刻表后静等列车。',
+  shots: [
+    {start: 0, end: 3, action: '@旅人走到@郊外车站的@站台时刻表前。'},
+    {start: 3, end: 6, action: '@旅人转身看向远处的轨道，等待列车。'}
+  ],
+  objects: [timetable],
+  audio_cues: [{start: 4.5, end: 6, speaker: '旅人', text: '车快到了。', english: 'The train is almost here.'}]
+};
+const episodes = [sample,sequel].map(source=>({source,analysis:null,unlocked:0,video:false,prompt:null,parsing:false,assetJob:false,videoJob:false}));
+const state = {step:0, episode:0, type:'角色'};
+const pictures = new Map();
+const currentEpisode = () => episodes[state.episode];
+const sampleAssets = source => [...source.characters,...source.scenes,...source.objects];
+const assetTitle = asset => asset.englishName||asset.name;
+let textService = null;
 const delay = () => new Promise(resolve => setTimeout(resolve, 450));
 const viewNames = ['source', 'assets', 'editor'];
 const dimensions = {'16:9': [640, 360], '9:16': [360, 640], '1:1': [480, 480]};
@@ -31,22 +50,41 @@ const palettes = {
 let sourceAnimation = 0, compareAnimation = 0;
 
 function showStep(step) {
-  if (step < 0 || step > state.unlocked) return;
+  const ep = currentEpisode();
+  if (step < 0 || step > ep.unlocked) return;
   state.step = step;
   viewNames.forEach((name, i) => { $(name).hidden = i !== step; });
   stepButtons.forEach((button, i) => {
-    button.disabled = i > state.unlocked;
+    button.disabled = i > ep.unlocked;
     if (i === step) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   });
   $('back').hidden = step === 0;
   $('next').hidden = step === 2;
-  $('next').disabled = state.unlocked <= step;
+  $('next').disabled = ep.unlocked <= step;
   if (step === 1) showAsset();
   if (step === 2) {
     updatePrompt();
-    drawScene($('originalFrame'), 'source');
+    renderVideoReferences();
+    drawScene($('originalFrame'), 'source',state.episode===1?2:0);
+    previewVideo();
   }
+}
+function showEpisode(index) {
+  state.episode = index;
+  state.type = '角色';
+  const ep=currentEpisode();
+  episodeButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+  $('parse').disabled=ep.parsing;
+  $('generateAssets').disabled=ep.assetJob;
+  $('generateVideo').disabled=ep.videoJob;
+  $('videoStatus').textContent=ep.video?'演示新片已就绪。点击「同步播放」对比。':'';
+  $('jsonDetails').hidden=!ep.analysis;
+  $('json').textContent=ep.analysis?JSON.stringify(ep.analysis,null,2):'';
+  $('parseStatus').textContent=ep.parsing?'正在解析…':ep.analysis?'已生成本集解析 JSON。':
+    '已载入《'+ep.source.title+'》。点击「解析原片」查看镜头与资产。';
+  drawScene($('sourceFrame'),'source',index===1?2:0);
+  showStep(0);
 }
 function setSize(canvas, ratio) {
   [canvas.width, canvas.height] = dimensions[ratio];
@@ -71,17 +109,26 @@ function envelope(ctx, x, y, width) {
   polygon(ctx, [[x, y], [x + width / 2, y + height * .64], [x + width, y]], '#d9b98f');
   ellipse(ctx, x + width / 2, y + height * .61, width * .068, width * .064, '#923f33');
 }
-function traveler(ctx, x, y, scale, color) {
+function traveler(ctx, x, y, scale, color, costume=false, view=0) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
-  ellipse(ctx, 0, 2, 37, 7, '#1b1a27');
+  if(costume&&view===1)ctx.scale(.62,1);
+  if(!costume)ellipse(ctx, 0, 2, 37, 7, '#1b1a27');
   polygon(ctx, [[-16,-50],[17,-50],[17,0],[6,0],[0,-31],[-5,0],[-18,0]], '#282538');
-  polygon(ctx, [[-14,-91],[15,-90],[25,-33],[-24,-34]], color);
-  ellipse(ctx, 0, -105, 13, 16, '#c18e79');
-  ellipse(ctx, -2, -114, 13, 9, '#362531');
-  polygon(ctx, [[13,-85],[29,-66],[34,-70],[25,-90]], color);
-  envelope(ctx, 25, -80, 19);
+  polygon(ctx, [[-14,-91],[-5,-93],[0,-88],[5,-93],[15,-90],[25,-33],[-24,-34]], color);
+  if(costume){
+    for(const side of [-1,1]){
+      if(view===1&&side===1)continue;
+      polygon(ctx,[[side*13,-88],[side*24,-84],[side*30,-45],[side*22,-44]],color);
+      ellipse(ctx,side*26,-43,4,5,'#c18e79');
+    }
+  }else{
+    ellipse(ctx, 0, -105, 13, 16, '#c18e79');
+    ellipse(ctx, -2, -114, 13, 9, '#362531');
+    polygon(ctx, [[13,-85],[29,-66],[34,-70],[25,-90]], color);
+    envelope(ctx, 25, -80, 19);
+  }
   ctx.restore();
 }
 function drawScene(canvas, look, time = 0, withTraveler = true) {
@@ -107,14 +154,22 @@ function drawScene(canvas, look, time = 0, withTraveler = true) {
   if (withTraveler) traveler(ctx, w * (.41 + Math.min(time,3)*.045), h*.76, h/390, look==='cool'?'#2f465a':'#5b3940');
 }
 function showAsset() {
-  const card = assets[state.type];
-  $('assetName').textContent = card.name;
+  const ep=currentEpisode();
+  const card = state.type==='道具'?ep.source.objects[0]:assets[state.type];
+  const owner=pictures.get(card.id);
+  $('assetName').textContent = assetTitle(card);
   $('assetDescription').textContent = card.description;
   const canvas = $('assetFrame');
-  canvas.hidden = !state.art;
-  canvas.setAttribute('aria-label', card.name + '演示主图');
+  $('originalAsset').hidden = state.type!=='角色';
+  if(state.type==='角色')drawScene($('originalAssetFrame'),'source',state.episode===1?2:0.8);
+  canvas.hidden = owner===undefined;
+  $('waitingArt').hidden = owner!==undefined;
+  $('assetStatus').textContent=ep.assetJob?'正在准备本集缺少的主图…':owner===undefined?'待生成主图。':
+    owner!==state.episode?'已复用第 '+(owner+1)+' 集的主图。':'本集主图已就绪。';
+  $('generateAssets').disabled=ep.assetJob||sampleAssets(ep.source).every(asset=>pictures.has(asset.id));
+  canvas.setAttribute('aria-label', assetTitle(card) + '演示主图');
   filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.type === state.type)));
-  if (!state.art) return;
+  if (owner===undefined) return;
   setSize(canvas, $('imageRatio').value);
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
@@ -122,30 +177,53 @@ function showAsset() {
     drawScene(canvas, $('style').value, 0, false);
     return;
   }
-  ctx.fillStyle = '#e9dfd3';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
   if (state.type === '道具') {
     const width = Math.min(w,h) * .53;
-    envelope(ctx, (w - width)/2, h * .35, width);
+    if(card.id==='letter')envelope(ctx, (w - width)/2, h * .35, width);
+    else{
+      ctx.fillStyle='#384155';
+      ctx.fillRect((w-width)/2,h*.29,width,h*.42);
+      ctx.fillStyle='#efdfc3';
+      for(let i=0;i<4;i++)ctx.fillRect((w-width)/2+width*.12,h*(.37+i*.075),width*.76,Math.max(2,h*.018));
+    }
     return;
   }
-  const s = Math.min(w / 290, h / 170);
-  [0.22, 0.5, 0.78].forEach((column, i) => {
-    traveler(ctx, w * column, h * .78, s, ['#5b3940', '#45343b', '#51373c'][i]);
+  const coat= $('style').value==='cool'?'#2f465a':'#5b3940';
+  const radius=Math.min(w*.12,h*.12);
+  for(const [index,row] of [0.26,0.73].entries()){
+    ellipse(ctx,w*.2,h*row+radius*.8,radius*1.43,radius*.58,coat);
+    ellipse(ctx,w*.2,h*row,radius*(index?.72:1),radius*1.15,'#c18e79');
+    ellipse(ctx,w*.2+radius*(index?.25:0),h*row-radius*.62,radius*(index?.78:1.03),radius*.59,'#362531');
+  }
+  const scale=Math.min(w/385,h/114);
+  [.50,.70,.90].forEach((column, index) => {
+    traveler(ctx,w*column,h*.91,scale,coat,true,index);
   });
 }
 function updatePrompt() {
-  if (state.promptCustomized) return;
+  const ep=currentEpisode();
+  if(ep.prompt!==null){$('prompt').value=ep.prompt;return}
+  const parsedSample=ep.analysis||ep.source;
   const cue = parsedSample.audio_cues[0];
-  const line = $('language').value === 'en' ? (cue.english || 'I made it.') : cue.text;
+  const line = $('language').value === 'en' ? cue.english : cue.text;
   const style = $('style').selectedOptions[0].textContent;
+  const actor=assetTitle(assets.角色);
   $('prompt').value = [
     '场景：@郊外车站 · 清晨',
     '风格：' + style + ' · 画面比例 ' + $('videoRatio').value,
     ...parsedSample.shots.map((shot, index) =>
-      '镜头' + (index + 1) + '（' + shot.start + '–' + shot.end + ' 秒）：' + shot.action),
-    '对白：@旅人 · ' + line
+      '镜头' + (index + 1) + '（' + shot.start + '–' + shot.end + ' 秒）：' + shot.action.replace(/@?旅人/g,'@'+actor)),
+    '对白：@'+actor+' · ' + line
   ].join('\n');
+}
+function renderVideoReferences(){
+  const assetsByType=[['角色',...currentEpisode().source.characters],['场景',...currentEpisode().source.scenes],['道具',...currentEpisode().source.objects]];
+  $('videoReferences').innerHTML=assetsByType.flatMap(([type,...items])=>items.map(asset=>{
+    const ready=pictures.has(asset.id);
+    return '<label><input type="checkbox" '+(ready?'checked':'disabled')+'> '+type+' · '+assetTitle(asset)+(ready?'':' <small>待生成</small>')+'</label>';
+  })).join('');
 }
 function setTextService(service) {
   textService = service;
@@ -153,10 +231,10 @@ function setTextService(service) {
   $('clearText').hidden = !service;
   $('textStatus').textContent = service ? '配置已应用 · ' + service.endpoint.hostname : '未配置，使用演示解析。';
   $('parse').textContent = service ? '调用文本解析（计费）' : '解析原片';
-  $('parse').disabled = false;
+  $('parse').disabled = currentEpisode().parsing;
   $('parseStatus').textContent = service ? '已配置文本服务，可调用接口整理样例。' : '可点击「解析原片」查看预置结果。';
 }
-async function analyzeSample({endpoint, model, key}) {
+async function analyzeSample({endpoint, model, key},sample) {
   const star = endpoint.hostname === 'ai-tools.xingyao-mcn.cn';
   const headers = {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'};
   if (star) {
@@ -232,10 +310,11 @@ function animate(draw, onEnd) {
 }
 function previewVideo() {
   const canvas = $('redrawFrame');
-  canvas.hidden = !state.video;
-  $('waitingVideo').hidden = state.video;
-  $('playCompare').disabled = !state.video;
-  if (!state.video) return;
+  const ep=currentEpisode();
+  canvas.hidden = !ep.video;
+  $('waitingVideo').hidden = ep.video;
+  $('playCompare').disabled = !ep.video||!!compareAnimation;
+  if (!ep.video) return;
   setSize(canvas, $('videoRatio').value);
   drawScene(canvas, $('style').value);
 }
@@ -244,6 +323,7 @@ $('json').textContent = JSON.stringify(sample, null, 2);
 $('redrawFrame').hidden = true;
 drawScene($('sourceFrame'), 'source');
 stepButtons.forEach(button => button.addEventListener('click', () => showStep(Number(button.dataset.step))));
+episodeButtons.forEach(button => button.addEventListener('click', () => showEpisode(Number(button.dataset.episode))));
 filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); }));
 $('next').onclick = () => showStep(state.step + 1);
 $('back').onclick = () => showStep(state.step - 1);
@@ -267,70 +347,88 @@ $('textSettings').onsubmit = event => {
 $('clearText').onclick = () => setTextService(null);
 $('parse').onclick = async () => {
   const service = textService;
+  const ep=currentEpisode();
+  ep.parsing=true;
   $('parse').disabled = true;
   $('parseStatus').textContent = service ? '正在请求文本服务…' : '正在载入演示解析…';
   try {
     if (!service) await delay();
-    const result = service ? await analyzeSample(service) : sample;
+    const result = service ? await analyzeSample(service,ep.source) : ep.source;
     if (service !== textService) return;
-    parsedSample = result;
-    $('json').textContent = JSON.stringify(result, null, 2);
-    state.unlocked = Math.max(1, state.unlocked);
+    const reuse=(rows)=>rows.map(asset=>({...asset,reuseAssetId:pictures.has(asset.id)&&episodes[pictures.get(asset.id)]!==ep?asset.id:null}));
+    ep.analysis={...result,characters:reuse(result.characters),scenes:reuse(result.scenes),objects:reuse(result.objects)};
+    const reused=sampleAssets(ep.analysis).filter(asset=>asset.reuseAssetId).length;
+    ep.unlocked=Math.max(ep.unlocked,sampleAssets(result).some(asset=>pictures.has(asset.id))?2:1);
+    if(ep!==currentEpisode())return;
+    $('json').textContent = JSON.stringify(ep.analysis, null, 2);
     $('jsonDetails').hidden = false;
-    $('parseStatus').textContent = (service ? '文本解析完成' : '演示解析完成') + ' · 2 个镜头 · 1 个角色 · 1 个场景 · 1 个道具';
+    $('parseStatus').textContent = (service ? '文本解析完成' : '演示解析完成') + ' · 2 个镜头 · 1 个角色 · 1 个场景 · 1 个道具'+(reused?' · 复用 '+reused+' 项资产':'');
     showStep(state.step);
   } catch (error) {
-    if (service === textService) $('parseStatus').textContent = error.message;
+    if (service === textService&&ep===currentEpisode()) $('parseStatus').textContent = error.message;
   } finally {
-    if (service === textService) $('parse').disabled = false;
+    ep.parsing=false;
+    if(ep===currentEpisode())$('parse').disabled=false;
   }
 };
 $('generateAssets').onclick = async () => {
-  $('generateAssets').disabled = true;
-  $('assetStatus').textContent = '正在准备演示主图…';
-  await delay();
-  state.art = true;
-  state.unlocked = 2;
+  const index=state.episode,ep=currentEpisode();
+  ep.assetJob=true;
   showAsset();
-  $('assetStatus').textContent = '3 张演示主图已就绪';
-  $('generateAssets').disabled = false;
-  showStep(state.step);
+  await delay();
+  for(const asset of sampleAssets(ep.source))if(!pictures.has(asset.id))pictures.set(asset.id,index);
+  ep.assetJob=false;
+  ep.unlocked=2;
+  if(ep===currentEpisode())showStep(state.step);
 };
 $('generateVideo').onclick = async () => {
   if (!$('prompt').value.trim()) {
     $('videoStatus').textContent = '请先填写视频提示词。';
     return;
   }
+  const selected=$('videoReferences').querySelectorAll('input:checked:not(:disabled)').length;
+  if(!selected){
+    $('videoStatus').textContent='请勾选至少一张可用参考图。';
+    return;
+  }
+  const ep=currentEpisode();
+  ep.videoJob=true;
+  ep.videoRefs=selected;
   $('generateVideo').disabled = true;
   $('videoStatus').textContent = '正在准备演示新片…';
   await delay();
-  state.video = true;
+  ep.videoJob=false;
+  ep.video=true;
+  if(ep!==currentEpisode())return;
   previewVideo();
-  $('videoStatus').textContent = '演示新片已就绪。点击「同步播放」对比。';
+  $('videoStatus').textContent = '演示新片已就绪，使用 '+ep.videoRefs+' 张参考图。点击「同步播放」对比。';
   $('generateVideo').disabled = false;
 };
 $('playSource').onclick = () => {
   if (sourceAnimation) return;
+  const ep=currentEpisode();
   sourceAnimation = 1;
   $('playSource').disabled = true;
-  animate(time => drawScene($('sourceFrame'), 'source', time), () => {
+  animate(time => {if(ep===currentEpisode())drawScene($('sourceFrame'), 'source', time)}, () => {
     sourceAnimation = 0;
     $('playSource').disabled = false;
   });
 };
 $('playCompare').onclick = () => {
   if (compareAnimation) return;
+  const ep=currentEpisode();
   compareAnimation = 1;
   $('playCompare').disabled = true;
   animate(time => {
+    if(ep!==currentEpisode())return;
     drawScene($('originalFrame'), 'source', time);
     drawScene($('redrawFrame'), $('style').value, time);
   }, () => {
     compareAnimation = 0;
-    $('playCompare').disabled = false;
+    $('playCompare').disabled = !currentEpisode().video;
   });
 };
-$('prompt').oninput = () => { state.promptCustomized = true; };
+$('prompt').oninput = () => { currentEpisode().prompt=$('prompt').value; };
 for (const id of ['language','style','imageRatio','videoRatio']) {
   $(id).onchange = () => { updatePrompt(); showAsset(); previewVideo(); };
 }

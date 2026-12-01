@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星核耀火 · 漫剧转绘体验</title>
+  <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><span>◇</span> 星核耀火 <small>漫剧转绘</small></a>
+    <nav aria-label="转绘步骤">
+      <button type="button" data-step="0" aria-current="step">① 原片输入</button>
+      <button type="button" data-step="1" disabled>② 资产确认</button>
+      <button type="button" data-step="2" disabled>③ 片段编辑</button>
+    </nav>
+  </header>
+  <div class="workspace">
+    <aside class="episode"><p>样例剧集</p><strong>第 1 集</strong><span>车站来信</span></aside>
+    <main>
+      <div class="step" id="source">
+        <div class="section-heading"><h1>原片输入</h1><button class="primary" id="parse">解析原片</button></div>
+        <div class="film">
+          <canvas width="960" height="540" id="sourceFrame" aria-label="样例原片。清晨车站，一位旅人手持信件等待。"></canvas>
+          <button class="play" id="playSource">播放原片</button>
+        </div>
+        <p class="status" id="parseStatus" role="status">已载入《车站来信》。点击「解析原片」查看预置的镜头与资产。</p>
+        <details id="jsonDetails" hidden><summary>查看解析 JSON</summary><pre id="json"></pre></details>
+      </div>
+      <div class="step" id="assets" hidden>
+        <div class="section-heading"><h1>资产确认</h1><button class="primary" id="generateAssets">生成本集主图</button></div>
+        <div class="filters" aria-label="资产分类">
+          <button type="button" data-type="角色" aria-pressed="true">角色 · 1</button>
+          <button type="button" data-type="场景" aria-pressed="false">场景 · 1</button>
+          <button type="button" data-type="道具" aria-pressed="false">道具 · 1</button>
+        </div>
+        <article id="assetCard" class="asset">
+          <canvas width="640" height="360" id="assetFrame"></canvas>
+          <div class="asset-copy"><h2 id="assetName"></h2><p id="assetDescription"></p></div>
+        </article>
+        <p class="status" id="assetStatus" role="status">生成主图后，可切换分类查看三类参考图。</p>
+      </div>
+      <div class="step" id="editor" hidden>
+        <div class="section-heading"><h1>片段编辑</h1><button class="primary" id="generateVideo">生成演示片段</button></div>
+        <div class="comparison">
+          <figure><figcaption>原片</figcaption><canvas id="originalFrame" width="640" height="360" aria-label="样例原片预览"></canvas></figure>
+          <figure><figcaption>新片</figcaption><canvas id="redrawFrame" width="640" height="360" aria-label="样例转绘新片预览"></canvas><p id="waitingVideo">等待生成</p></figure>
+        </div>
+        <button id="playCompare" disabled>同步播放</button>
+        <label class="prompt">视频提示词<textarea id="prompt" rows="5"></textarea></label>
+        <p class="status" id="videoStatus" role="status"></p>
+      </div>
+      <div class="step-footer"><button id="back" hidden>上一步</button><button id="next" class="primary" disabled>下一步</button></div>
+    </main>
+    <aside class="settings" aria-label="作品设置">
+      <h2>作品设置</h2>
+      <label>目标语言<select id="language"><option value="en">英语</option><option value="zh">中文</option></select></label>
+      <label>风格<select id="style"><option value="warm">暖色电影</option><option value="cool">冷色悬疑</option></select></label>
+      <div class="ratios">
+        <label>图片比例<select id="imageRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
+        <label>视频比例<select id="videoRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
+      </div>
+      <p class="note">公开体验版使用内置样例和模拟生成结果。无需登录或 API Key。</p>
+    </aside>
+  </div>
+  <footer>星核耀火 · 公开体验</footer>
+</body>
+</html>

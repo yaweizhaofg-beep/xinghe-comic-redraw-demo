@@ -19,6 +19,7 @@ const sample = {
   audio_cues: [{start: 4.5, end: 6, speaker: '旅人', text: '我赶上了。'}]
 };
 const state = {step: 0, unlocked: 0, type: '角色', art: false, video: false, promptCustomized: false};
+let textService = null, parsedSample = sample;
 const delay = () => new Promise(resolve => setTimeout(resolve, 450));
 const viewNames = ['source', 'assets', 'editor'];
 const dimensions = {'16:9': [640, 360], '9:16': [360, 640], '1:1': [480, 480]};
@@ -135,15 +136,89 @@ function showAsset() {
 }
 function updatePrompt() {
   if (state.promptCustomized) return;
-  const line = $('language').value === 'en' ? 'I made it.' : '我赶上了。';
+  const cue = parsedSample.audio_cues[0];
+  const line = $('language').value === 'en' ? (cue.english || 'I made it.') : cue.text;
   const style = $('style').selectedOptions[0].textContent;
   $('prompt').value = [
     '场景：@郊外车站 · 清晨',
     '风格：' + style + ' · 画面比例 ' + $('videoRatio').value,
-    '镜头1（0–3 秒）：远景。@旅人从左侧走入站台，手握@未拆封的信。',
-    '镜头2（3–6 秒）：缓慢推近。@旅人停下，望向轨道。',
+    ...parsedSample.shots.map((shot, index) =>
+      '镜头' + (index + 1) + '（' + shot.start + '–' + shot.end + ' 秒）：' + shot.action),
     '对白：@旅人 · ' + line
   ].join('\n');
+}
+function setTextService(service) {
+  textService = service;
+  $('textKey').value = '';
+  $('clearText').hidden = !service;
+  $('textStatus').textContent = service ? '配置已应用 · ' + service.endpoint.hostname : '未配置，使用演示解析。';
+  $('parse').textContent = service ? '调用文本解析（计费）' : '解析原片';
+  $('parse').disabled = false;
+  $('parseStatus').textContent = service ? '已配置文本服务，可调用接口整理样例。' : '可点击「解析原片」查看预置结果。';
+}
+async function analyzeSample({endpoint, model, key}) {
+  const star = endpoint.hostname === 'ai-tools.xingyao-mcn.cn';
+  const headers = {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'};
+  if (star) {
+    headers.Accept = 'text/event-stream';
+    headers['Idempotency-Key'] = crypto.randomUUID();
+  }
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({model, stream: star, messages: [
+        {role: 'system', content: '根据用户提供的演示样例原片观察，润色 summary 及两条镜头 action。保留镜头和对白事实，action 用中文，人物、场景和道具名用 @ 标注。返回 JSON 对象，只含 summary 字符串、actions 两个字符串组成的数组、english 字符串（原台词英文翻译）。'},
+        {role: 'user', content: JSON.stringify(sample)}
+      ]}),
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.timeout(90000)
+    });
+  } catch (error) {
+    throw Error(error.name === 'TimeoutError' ? '文本接口响应超时。请核对供应商任务状态后再试。'
+      : '浏览器无法连接文本接口。请检查地址、网络，以及服务商是否允许网页跨域访问。');
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw Error('文本接口鉴权失败，请检查密钥与模型权限。');
+    throw Error('文本接口请求失败（HTTP ' + response.status + '）。');
+  }
+  let raw;
+  try {
+    raw = response.headers.get('content-type')?.includes('text/event-stream')
+      ? extractTextStream(await response.text())
+      : (await response.json())?.choices?.[0]?.message?.content;
+  } catch {
+    throw Error('文本响应未完整返回，请检查供应商任务状态。');
+  }
+  let analysis;
+  try { analysis = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '')); } catch {}
+  const valid = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 1500 && !value.includes(key);
+  if (!valid(analysis?.summary) || !valid(analysis.english) ||
+    !Array.isArray(analysis.actions) || analysis.actions.length !== sample.shots.length || !analysis.actions.every(valid)) {
+    throw Error('文本模型未返回完整的解析 JSON。');
+  }
+  return {...sample, summary: analysis.summary,
+    shots: sample.shots.map((shot, i) => ({...shot, action: analysis.actions[i]})),
+    audio_cues: [{...sample.audio_cues[0], english: analysis.english}]};
+}
+function extractTextStream(body) {
+  let answer = '', complete = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const data = line.slice(5).trim();
+    if (!data) continue;
+    if (data === '[DONE]') { complete = true; break; }
+    const event = JSON.parse(data);
+    if (event.error) throw Error('文本任务失败');
+    const choice = event.choices?.[0];
+    if (typeof choice?.delta?.content === 'string') answer += choice.delta.content;
+    if (choice?.finish_reason === 'stop') complete = true;
+    else if (choice?.finish_reason) throw Error('文本输出被截断');
+  }
+  if (!complete) throw Error('文本输出未完成');
+  return answer;
 }
 function animate(draw, onEnd) {
   const start = performance.now();
@@ -172,15 +247,43 @@ stepButtons.forEach(button => button.addEventListener('click', () => showStep(Nu
 filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); }));
 $('next').onclick = () => showStep(state.step + 1);
 $('back').onclick = () => showStep(state.step - 1);
+$('textSettings').onsubmit = event => {
+  event.preventDefault();
+  const key = $('textKey').value.trim();
+  try {
+    const endpoint = new URL($('textBase').value.trim());
+    const model = $('textModel').value.trim();
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw Error('无效的 API 基础地址');
+    }
+    if (!model || !key) throw Error('配置不完整');
+    endpoint.pathname = endpoint.pathname.replace(/\/+$/, '');
+    if (!endpoint.pathname.endsWith('/chat/completions')) endpoint.pathname += '/chat/completions';
+    setTextService({endpoint, model, key});
+  } catch {
+    $('textStatus').textContent = '请填写纯 HTTPS 接口地址、已开通的模型编码和密钥。';
+  }
+};
+$('clearText').onclick = () => setTextService(null);
 $('parse').onclick = async () => {
+  const service = textService;
   $('parse').disabled = true;
-  $('parseStatus').textContent = '正在载入演示解析…';
-  await delay();
-  state.unlocked = Math.max(1, state.unlocked);
-  $('jsonDetails').hidden = false;
-  $('parseStatus').textContent = '演示解析完成 · 2 个镜头 · 1 个角色 · 1 个场景 · 1 个道具';
-  $('parse').textContent = '已完成解析';
-  showStep(state.step);
+  $('parseStatus').textContent = service ? '正在请求文本服务…' : '正在载入演示解析…';
+  try {
+    if (!service) await delay();
+    const result = service ? await analyzeSample(service) : sample;
+    if (service !== textService) return;
+    parsedSample = result;
+    $('json').textContent = JSON.stringify(result, null, 2);
+    state.unlocked = Math.max(1, state.unlocked);
+    $('jsonDetails').hidden = false;
+    $('parseStatus').textContent = (service ? '文本解析完成' : '演示解析完成') + ' · 2 个镜头 · 1 个角色 · 1 个场景 · 1 个道具';
+    showStep(state.step);
+  } catch (error) {
+    if (service === textService) $('parseStatus').textContent = error.message;
+  } finally {
+    if (service === textService) $('parse').disabled = false;
+  }
 };
 $('generateAssets').onclick = async () => {
   $('generateAssets').disabled = true;

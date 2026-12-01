@@ -62,7 +62,19 @@
         <label>图片比例<select id="imageRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
         <label>视频比例<select id="videoRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
       </div>
-      <p class="note">公开体验版使用内置样例和模拟生成结果。无需登录或 API Key。</p>
+      <details class="text-settings">
+        <summary>模型设置</summary>
+        <h3>文本服务</h3>
+        <form id="textSettings">
+          <label>API 基础地址<input id="textBase" type="url" required value="https://ai-tools.xingyao-mcn.cn/openapi/text/overseas/v1"></label>
+          <label>文本模型<input id="textModel" required maxlength="160" placeholder="填写账号已开通的模型编码"></label>
+          <label>API Key<input id="textKey" type="password" required autocomplete="off" spellcheck="false"></label>
+          <div class="filters"><button type="submit">应用配置</button><button type="button" id="clearText" hidden>清除</button></div>
+        </form>
+        <p class="note" id="textStatus" role="status">未配置，使用演示解析。</p>
+        <p class="note">密钥仅在当前页面内存中，刷新后清除。点解析时，浏览器直接请求你填写的 HTTPS 接口。供应商可能计费。</p>
+      </details>
+      <p class="note">公开体验版使用内置样例。图片与视频生成使用模拟结果。</p>
     </aside>
   </div>
   <footer>星核耀火 · 公开体验</footer>

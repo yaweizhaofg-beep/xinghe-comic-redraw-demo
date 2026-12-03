@@ -639,12 +639,13 @@ for(const [kind,label,path,defaultModel] of companyServices){
     if(isImage) form.elements.route.value=row.route??'';
   };
   choices.onchange=choose;
+  const resetCatalog=()=>{
+    choices.replaceChildren(new Option('刷新模型目录后选择',''));
+    rows=[];
+    if(isImage)form.elements.route.value='';
+  };
   for(const name of ['base','key']){
-    form.elements[name].addEventListener('input',()=>{
-      choices.replaceChildren(new Option('刷新模型目录后选择',''));
-      rows=[];
-      if(isImage)form.elements.route.value='';
-    });
+    form.elements[name].addEventListener('input',resetCatalog);
   }
   refresh.onclick=async()=>{
     const draft=read();
@@ -672,9 +673,12 @@ for(const [kind,label,path,defaultModel] of companyServices){
   const update=service=>{
     if(kind==='text')setTextService(service);
     else mediaServices[kind]=service;
-    form.elements.key.value='';
+    if(!service){
+      form.elements.key.value='';
+      resetCatalog();
+    }
     clear.hidden=!service;
-    status.textContent=service?'已应用 '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'演示服务。';
+    status.textContent=service?'密钥已应用 · '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'演示服务。';
     if(kind!=='text')$(kind+'ModelChoice').options[0].textContent=service?.model||'演示'+label+'模型';
     if(kind==='video'){
       $('activeVideoModel').textContent=service?.model||'演示视频模型';

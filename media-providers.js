@@ -93,9 +93,10 @@ const mediaProviders = (() => {
     throw Error('图片仍在生成，再次点击生成可继续查询原任务。');
   }
 
-  async function submitVideo(service, prompt, ratio, references) {
+  async function submitVideo(service, prompt, ratio, references, duration, referenceVideo) {
     const content = [{type:'text', text:prompt}, ...references.map(url=>({type:'image_url',role:'reference_image',image_url:{url}}))];
-    const payload = {model:service.model, content, ratio, duration:6};
+    if(referenceVideo)content.push({type:'video_url',role:'reference_video',video_url:{url:referenceVideo}});
+    const payload = {model:service.model, content, ratio, duration};
     if(service.star) Object.assign(payload,{model_key:service.model,resolution:'720p',generate_audio:true});
     const path = service.star ? 'generations' : 'contents/generations/tasks';
     const response = await request(service,path,payload);

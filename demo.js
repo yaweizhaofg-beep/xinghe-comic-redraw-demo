@@ -47,6 +47,9 @@ const palettes = {
   warm: ['#352c43', '#f6ad68', '#fff1b3', '#754647', '#322637', '#d38e58'],
   cool: ['#142132', '#63899c', '#c4edf0', '#36586b', '#111f2c', '#537481']
 };
+const stationStill = new Image();
+const redrawStill = new Image();
+const characterSheet = new Image();
 let sourceAnimation = 0, compareAnimation = 0;
 
 function showStep(step) {
@@ -143,7 +146,30 @@ function traveler(ctx, x, y, scale, color, costume=false, view=0) {
   }
   ctx.restore();
 }
+function paintStill(canvas,image,{anchor=.5,zoom=1,filter='none',contain=false}={}){
+  if(!image.naturalWidth)return false;
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  const scale=(contain?Math.min:Math.max)(w/image.naturalWidth,h/image.naturalHeight)*zoom;
+  const sw=image.naturalWidth*scale,sh=image.naturalHeight*scale;
+  ctx.save();
+  ctx.fillStyle=contain?'#fff':'#0b0b0b';
+  ctx.fillRect(0,0,w,h);
+  ctx.filter=filter;
+  ctx.drawImage(image,(w-sw)*anchor,(h-sh)*.5,sw,sh);
+  ctx.restore();
+  return true;
+}
 function drawScene(canvas, look, time = 0, withTraveler = true) {
+  const progress=Math.min(Math.max(time,0),6)/6;
+  const filter=look==='cool'?'saturate(.75) hue-rotate(11deg) contrast(1.13)':
+    look==='warm'?'sepia(.14) saturate(1.17) contrast(1.09)':'none';
+  const still=look==='source'||!withTraveler||!redrawStill.naturalWidth?stationStill:redrawStill;
+  if(paintStill(canvas,still,{
+    anchor:withTraveler ? .42+progress*.075 : 1,
+    zoom:withTraveler ? 1+progress*.075 : 2.05,
+    filter
+  }))return;
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   const [sky, horizon, sun, hills, ground, lit] = palettes[look];
@@ -210,6 +236,7 @@ function showAsset() {
     }
     return;
   }
+  if(paintStill(canvas,characterSheet,{contain:true}))return;
   const coat= $('style').value==='cool'?'#2f465a':'#5b3940';
   const radius=Math.min(w*.12,h*.12);
   for(const [index,row] of [0.26,0.73].entries()){
@@ -569,3 +596,16 @@ $('downloadAnalysis').onclick=()=>{
   link.href=url;link.download=analysis.title+'.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+stationStill.addEventListener('load',()=>{
+  drawScene($('sourceFrame'),'source',state.episode===1?2:0);
+  if(state.step===1)showAsset();
+  if(state.step===2){
+    drawScene($('originalFrame'),'source',state.episode===1?2:0);
+    previewVideo();
+  }
+});
+characterSheet.addEventListener('load',()=>{if(state.step===1&&state.type==='角色')showAsset()});
+redrawStill.addEventListener('load',()=>{if(state.step===2)previewVideo()});
+stationStill.src='media/station.jpg';
+redrawStill.src='media/station-redraw.jpg';
+characterSheet.src='media/character-sheet.jpg';

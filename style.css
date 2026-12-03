@@ -41,16 +41,16 @@ article.asset{position:relative}
 
 /* Director studio brand palette and typography */
 :root {
-  --bg: #0f1016;
-  --panel: #191a21;
-  --edge: rgba(234,235,255,.09);
-  --soft: #afb1c0;
-  --hot: #ffac67;
-  --ink: #eff0f5;
-  --screen: #0d0e12;
-  --selected: #33281f;
-  font: 13px/1.5 "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --active: #ffc18e;
+  --bg: #151515;
+  --panel: #1b1b1a;
+  --edge: rgba(240,232,219,.10);
+  --soft: #b2aca2;
+  --hot: #edb781;
+  --ink: #f0ece5;
+  --screen: #0b0b0b;
+  --selected: #33291f;
+  font: 13px/1.5 "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --active: #f2c79d;
 }
 
 body { color: var(--ink); }
@@ -105,18 +105,18 @@ button.primary:hover:not(:disabled) { background: #ffc18e !important; }
   grid-template-columns: minmax(112px, 10vw) minmax(0, 1fr) clamp(272px, 27vw, 432px);
   min-height: calc(100dvh - 112px);
 }
-.rail { background: #17181e; padding: 24px 14px; }
+.rail { background: #181817; padding: 24px 12px; }
 .rail h3 { margin-inline: 8px; font-weight: 600; }
 .rail button { background: transparent; border-color: transparent; }
 .stage {
-  padding: clamp(20px, 2.6vw, 40px);
-  background: #14151b;
+  padding: clamp(16px, 2.4vw, 36px);
+  background: #151515;
   min-width: 0;
 }
-.stage.stack, .inspector.stack { gap: 18px; }
-.stage h2 { font-size: 17px; line-height: 1.4; font-weight: 650; }
+.stage.stack, .inspector.stack { gap: 16px; }
+.stage h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .inspector { padding: clamp(18px, 2vw, 28px); min-width: 0; }
-.inspector h2 { font-size: 15px; }
+.inspector h2 { font-size: 16px; font-weight: 600; }
 small, .note, footer, .sync, .fold summary, .tools summary { font-size: 12px; }
 label.field { font-size: 12px; }
 label.field :is(input, select, textarea) { font-size: 13px; }
@@ -132,7 +132,7 @@ label.field { gap: 7px; }
 .frame { background: var(--screen); border: 1px solid var(--edge); border-radius: 12px; }
 .frame .flag { top: 11px; left: 11px; padding: 3px 8px; background: #17181eed; }
 .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.pair .frame { aspect-ratio: 4 / 5; }
+.pair .frame { aspect-ratio: 16 / 10; }
 
 .parse-panel {
   border-color: var(--edge);
@@ -140,7 +140,7 @@ label.field { gap: 7px; }
   border-radius: 12px;
   padding: 16px;
 }
-.parse-status { background: #22232c; flex-wrap: wrap; }
+.parse-status { background: #22211f; flex-wrap: wrap; }
 .parse-status b, .generation-status { color: var(--hot); }
 .generation-status progress { accent-color: var(--hot); }
 .tabs { gap: 8px; }
@@ -155,8 +155,8 @@ label.field { gap: 7px; }
 .fold, .submitbar { border-color: var(--edge); }
 .settings-tabs { background: #22232c; }
 .settings-tabs [aria-selected=true] { color: var(--hot); background: var(--selected); border-color: rgba(255,170,104,.30); }
-dialog { background: var(--panel); border-color: #373844; border-radius: 14px; box-shadow: 0 22px 68px #0008; }
-dialog::backdrop { background: #080a10bc; }
+dialog { background: var(--panel); border-color: var(--edge); border-radius: 12px; box-shadow: 0 20px 60px #0008; }
+dialog::backdrop { background: #080808bd; }
 footer { height: 40px; padding-inline: clamp(16px, 2.6vw, 44px); background: var(--bg); }
 
 @media (max-width: 1000px) {
@@ -208,7 +208,7 @@ footer { height: 40px; padding-inline: clamp(16px, 2.6vw, 44px); background: var
   .rail { overflow-wrap: anywhere; }
   .rail > * { flex-shrink: 0; }
   .stage > .frame {
-    max-height: max(150px, calc(100dvh - 430px));
+    max-height: max(150px, calc(100dvh - 356px));
     width: 100%;
   }
   .pair .frame {
@@ -220,7 +220,15 @@ footer { height: 40px; padding-inline: clamp(16px, 2.6vw, 44px); background: var
     padding-bottom: 12px;
     border-bottom: 1px solid var(--edge);
   }
-  .stage:has(> .parse-panel) { gap: 12px; }
+  .stage:has(> .parse-panel):has(> .frame) {
+    grid-template-rows: auto auto auto minmax(145px, 1fr) auto;
+    gap: 12px;
+  }
+  .stage:has(> .parse-panel) > .frame {
+    aspect-ratio: auto;
+    height: 100%;
+    max-height: none;
+  }
   .stage > .parse-panel { padding: 12px; gap: 8px; }
 }
 
@@ -512,3 +520,46 @@ img[data-asset-image][hidden], .asset-image-error[hidden] { display: none; }
 .character-meta { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
 .character-meta .asset-edit { flex: 1; min-width: 0; }
 .character-meta .asset-tools { position: static; flex-shrink: 0; }
+
+/* Work surfaces and viewports share the same charcoal and amber treatment. */
+:root { --raised: #242321; --control-edge: #3a3732; }
+body { font-variant-numeric: tabular-nums; }
+body > header { min-height: 60px; border-bottom: 1px solid var(--edge); }
+#steps button, .rail .episode-row > button:first-child { min-height: 36px; }
+#steps button { color: var(--soft); border-radius: 8px; }
+#steps button.current,
+.rail .episode-row > button.selected,
+.tabs .selected { color: var(--active); border-color: #785c43; }
+
+button, .btn, .field input, .field textarea, .field select, .role-editor {
+  background: var(--raised);
+  border-color: var(--control-edge);
+}
+button.primary:hover:not(:disabled) { background: #f6c596 !important; }
+button:disabled { cursor: default; }
+button.danger { color: #e4a798; }
+.rail .episode-remove, .tool-dock .dock-tool { background: transparent; }
+.tool-dock .dock-tool:hover { background: var(--raised); color: var(--ink); }
+#work .inspector, .tool-dock { background: var(--panel); }
+.settings-tabs, .ref-tile, .ref-add, .json-preview { background: var(--raised); }
+.role-editor #rolePrompt, .role-editor #prompt { background: transparent; border-color: var(--control-edge); }
+.role-editor mark { background: #6a4b33; color: #ffe5c8; }
+
+.frame {
+  border-radius: 8px;
+  border-color: #35322d;
+}
+.frame .flag, .character-frame-label {
+  border: 1px solid #f0e8dc2b;
+  border-radius: 4px;
+  background: #141312db;
+  color: var(--ink);
+  font-size: 11px;
+}
+.frame .flag { inset: 8px auto auto 8px; padding: 2px 8px; }
+.original-character, .redrawn-character { border-radius: 4px; background: var(--screen); }
+.asset { border-radius: 8px; }
+.asset .asset-edit { padding: 12px; }
+.asset .asset-edit strong { font-size: 14px; font-weight: 600; }
+.character-meta .asset-tools .asset-icon { width: 28px; height: 28px; border-color: var(--control-edge); background: var(--raised); }
+.character-meta .asset-tools .asset-icon svg { width: 16px; height: 16px; }

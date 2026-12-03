@@ -4,15 +4,41 @@ const mediaProviders = (() => {
   const starPaths = {image:'/openapi/v1', video:'/openapi/v1/seedance'};
   const sizes = {'16:9':'1536x1024', '9:16':'1024x1536', '1:1':'1024x1024'};
 
-  function configure(kind, {base, model, key, route}) {
+  function connection(kind, {base, key}) {
     const url = new URL(base);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !model || !key) {
-      throw Error('请填写 HTTPS 基础地址、模型编码和密钥。');
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !key) {
+      throw Error('请填写 HTTPS 基础地址和密钥。');
     }
     const endpoint = url.href.replace(/\/+$/, '');
     const star = endpoint === origin + starPaths[kind];
-    if (kind === 'image' && star && !route) throw Error('星核生图需要填写线路 ID。');
-    return {endpoint, model, key, route, star};
+    return {endpoint, key, star};
+  }
+
+  function configure(kind, draft) {
+    const service = connection(kind,draft);
+    const {model,route} = draft;
+    if (!model) throw Error('请选择模型或填写模型编码。');
+    if (kind === 'image' && service.star && !route) throw Error('请选择可用图片线路，或填写线路 ID。');
+    if (kind === 'text') {
+      const endpoint = new URL(service.endpoint);
+      if (!endpoint.pathname.endsWith('/chat/completions')) endpoint.pathname += '/chat/completions';
+      return {...service,endpoint,model};
+    }
+    return {...service,model,route};
+  }
+
+  async function catalog(kind,draft) {
+    const service=connection(kind,draft);
+    service.endpoint=service.endpoint.replace(/\/chat\/completions$/, '');
+    const response=await request(service,kind==='image'&&service.star?'images/models':'models');
+    const rows=Array.isArray(response)?response:response.data;
+    if (!Array.isArray(rows)) throw Error('供应商未返回有效的模型目录。');
+    return rows.map(row=>({
+      model:row.model_key||row.id,
+      name:row.name,
+      route:row.route_id,
+      line:row.route_name
+    })).filter(row=>typeof row.model==='string'&&row.model);
   }
 
   async function request(service, path, payload, orderKey) {
@@ -87,5 +113,5 @@ const mediaProviders = (() => {
     if (['failed','expired','cancelled','canceled'].includes(result.status)) return {failed:true};
     return {};
   }
-  return {configure,image,submitVideo,queryVideo,httpsMedia};
+  return {configure,catalog,image,submitVideo,queryVideo,httpsMedia};
 })();

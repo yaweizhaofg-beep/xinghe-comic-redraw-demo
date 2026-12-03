@@ -300,9 +300,6 @@ function referenceDialog(confirm){
 }
 function setTextService(service) {
   textService = service;
-  $('textKey').value = '';
-  $('clearText').hidden = !service;
-  $('textStatus').textContent = service ? '配置已应用 · ' + service.endpoint.hostname : '未配置，使用演示解析。';
   $('parse').textContent = service ? '调用文本解析（计费）' : '解析原片 · 生成 JSON';
   $('parse').disabled = currentEpisode().parsing;
   $('parseStatus').textContent = service ? '已配置文本服务，可调用接口整理样例。' : '可点击「解析原片」查看预置结果。';
@@ -412,24 +409,6 @@ episodeButtons.forEach(button => button.addEventListener('click', () => showEpis
 filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); }));
 $('next').onclick = () => showStep(state.step + 1);
 $('back').onclick = () => showStep(state.step - 1);
-$('textSettings').onsubmit = event => {
-  event.preventDefault();
-  const key = $('textKey').value.trim();
-  try {
-    const endpoint = new URL($('textBase').value.trim());
-    const model = $('textModel').value.trim();
-    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-      throw Error('无效的 API 基础地址');
-    }
-    if (!model || !key) throw Error('配置不完整');
-    endpoint.pathname = endpoint.pathname.replace(/\/+$/, '');
-    if (!endpoint.pathname.endsWith('/chat/completions')) endpoint.pathname += '/chat/completions';
-    setTextService({endpoint, model, key});
-  } catch {
-    $('textStatus').textContent = '请填写纯 HTTPS 接口地址、已开通的模型编码和密钥。';
-  }
-};
-$('clearText').onclick = () => setTextService(null);
 $('parse').onclick = async () => {
   const service = textService;
   const ep=currentEpisode();
@@ -628,37 +607,85 @@ document.addEventListener('click',event=>{
     openDemoDialog(action==='upload'?'上传剧集':'新增资产','<p>公开体验使用内置的两集样例。可切换剧集查看资产和分镜。</p>');
   }
 });
-for(const [kind,label] of [['image','图片'],['video','视频']]){
-  $(kind+'Panel').innerHTML='<form class="stack">'+
-    '<label class="field">API 基础地址<input name="base" type="url" placeholder="'+
-    (kind==='image'?'https://供应商地址/v1':'https://供应商地址/api/v3')+'" required></label>'+
-    '<label class="field">模型编码<input name="model" required></label>'+
-    (kind==='image'?'<label class="field">星核线路 ID<input name="route" type="number" min="1" step="1" placeholder="使用星核图片接口时填写"></label>':'')+
-    '<label class="field">API Key<input name="key" type="password" autocomplete="off" required></label>'+
+const companyServices = [
+  ['image','图片','/openapi/v1','image_gpt'],
+  ['video','视频','/openapi/v1/seedance',''],
+  ['text','文本','/openapi/text/overseas/v1','']
+];
+for(const [kind,label,path,defaultModel] of companyServices){
+  const isImage=kind==='image';
+  const panel=$(kind+'Panel');
+  panel.innerHTML='<h3>'+label+'供应商与模型</h3><form class="stack">'+
+    '<label class="field">'+label+' API 基础地址<input name="base" type="url" value="https://ai-tools.xingyao-mcn.cn'+path+'" required></label>'+
+    '<label class="field">API Key<input name="key" type="password" autocomplete="off" spellcheck="false" required></label>'+
+    '<label class="field">'+(isImage?'可用模型与线路':'可用模型')+'<select name="catalog"><option value="">填写 Key 后刷新模型目录</option></select></label>'+
+    '<button type="button" data-refresh>刷新模型目录</button>'+
+    '<details class="fold"><summary>高级设置</summary><div class="stack">'+
+    '<label class="field">手动模型编码<input name="model" value="'+defaultModel+'"></label>'+
+    (isImage?'<label class="field">星核线路 ID<input name="route" type="number" min="1" step="1"></label>':'')+
+    '</div></details>'+
     '<div class="settings-save"><button type="submit" class="primary">应用配置</button> <button type="button" data-clear hidden>恢复演示</button></div>'+
     '</form><p class="note" role="status">当前使用'+label+'演示服务。</p>'+
-    '<p class="note">密钥仅保留在当前页面，刷新后清除。接口须允许网页跨域访问，真实调用由供应商计费。</p>'+
-    (kind==='image'?'<p class="note">支持 OpenAI 兼容生图和星核图片。兼容接口的像素尺寸按供应商规格选择，提示词会注明目标比例。</p>':
-    '<p class="note">支持 Seedance 任务接口和星核视频，使用提示词及已生成的 HTTPS 参考图。</p>');
-  const panel=$(kind+'Panel'), form=panel.querySelector('form'), status=panel.querySelector('[role="status"]');
-  const clear=panel.querySelector('[data-clear]');
+    '<p class="note">密钥仅保留在当前页面，刷新后清除。接口须允许网页跨域访问，真实调用由供应商计费。</p>';
+  const form=panel.querySelector('form'), status=panel.querySelector('[role="status"]');
+  const clear=panel.querySelector('[data-clear]'), refresh=panel.querySelector('[data-refresh]');
+  const choices=form.elements.catalog;
+  const read=()=>Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,value.trim()]));
+  let rows=[];
+  const choose=()=>{
+    const row=choices.value===''?null:rows[Number(choices.value)];
+    if (!row) return;
+    form.elements.model.value=row.model;
+    if(isImage) form.elements.route.value=row.route??'';
+  };
+  choices.onchange=choose;
+  for(const name of ['base','key']){
+    form.elements[name].addEventListener('input',()=>{
+      choices.replaceChildren(new Option('刷新模型目录后选择',''));
+      rows=[];
+      if(isImage)form.elements.route.value='';
+    });
+  }
+  refresh.onclick=async()=>{
+    const draft=read();
+    refresh.disabled=true;
+    status.textContent='正在读取账号模型目录…';
+    try{
+      const result=await mediaProviders.catalog(kind,draft);
+      const current=read();
+      if(current.base!==draft.base||current.key!==draft.key){
+        status.textContent='地址或密钥已修改，请重新刷新模型目录。';
+        return;
+      }
+      rows=result;
+      choices.replaceChildren(new Option(rows.length?'请选择':'当前账号没有可用模型',''));
+      rows.forEach((row,index)=>choices.add(new Option(
+        [...new Set([row.name,row.model,isImage&&(row.line||row.route)].filter(Boolean))].join(' · '),String(index))));
+      const matching=rows.filter(row=>row.model===current.model);
+      const selected=matching.find(row=>row.route!=null&&String(row.route)===current.route)||
+        (matching.length===1?matching[0]:rows.length===1?rows[0]:null);
+      if(selected){choices.value=String(rows.indexOf(selected));choose();}
+      status.textContent=rows.length?'已读取 '+rows.length+' 项，请选择后应用配置。':'当前账号没有可用模型。';
+    }catch(error){status.textContent=error.message;}
+    finally{refresh.disabled=false;}
+  };
   const update=service=>{
-    mediaServices[kind]=service;
+    if(kind==='text')setTextService(service);
+    else mediaServices[kind]=service;
     form.elements.key.value='';
     clear.hidden=!service;
     status.textContent=service?'已应用 '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'演示服务。';
-    $(kind+'ModelChoice').options[0].textContent=service?.model||'演示'+label+'模型';
+    if(kind!=='text')$(kind+'ModelChoice').options[0].textContent=service?.model||'演示'+label+'模型';
     if(kind==='video'){
       $('activeVideoModel').textContent=service?.model||'演示视频模型';
       $('videoCost').textContent=service?'调用由供应商计费':'演示无需积分';
       renderVideoReferences();
-    }else if(state.step===1)showAsset();
+    }else if(kind==='image'&&state.step===1)showAsset();
   };
   form.onsubmit=event=>{
     event.preventDefault();
-    try {
-      update(mediaProviders.configure(kind,Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,value.trim()]))));
-    }catch(error){status.textContent=error.message==='Invalid URL'?'请输入有效的 HTTPS 基础地址。':error.message;}
+    try{update(mediaProviders.configure(kind,read()));}
+    catch(error){status.textContent=error.message==='Invalid URL'?'请输入有效的 HTTPS 基础地址。':error.message;}
   };
   clear.onclick=()=>update(null);
 }

@@ -6,10 +6,10 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
   <link rel="preload" as="image" href="media/station.jpg">
-  <link rel="stylesheet" href="style.css?v=studio-8">
-  <link rel="stylesheet" href="demo.css?v=studio-8">
-  <script src="media-providers.js?v=studio-8" defer></script>
-  <script src="demo.js?v=studio-8" defer></script>
+  <link rel="stylesheet" href="style.css?v=studio-9">
+  <link rel="stylesheet" href="demo.css?v=studio-9">
+  <script src="media-providers.js?v=studio-9" defer></script>
+  <script src="demo.js?v=studio-9" defer></script>
 </head>
 <body>
 <header>
@@ -109,23 +109,13 @@
   <div id="modal">
     <h2 id="textSettingsTitle">模型设置</h2>
     <div class="settings-tabs" role="tablist" aria-label="模型类型">
-      <button type="button" data-model-tab="image" role="tab" aria-selected="false">图片</button>
+      <button type="button" data-model-tab="image" role="tab" aria-selected="true">图片</button>
       <button type="button" data-model-tab="video" role="tab" aria-selected="false">视频</button>
-      <button type="button" data-model-tab="text" role="tab" aria-selected="true">文本</button>
+      <button type="button" data-model-tab="text" role="tab" aria-selected="false">文本</button>
     </div>
-    <div id="imagePanel" hidden></div>
+    <div id="imagePanel"></div>
     <div id="videoPanel" hidden></div>
-    <div id="textPanel">
-      <h3>文本供应商与模型</h3>
-      <form id="textSettings">
-        <label class="field">文本 API 基础地址<input id="textBase" type="url" required value="https://ai-tools.xingyao-mcn.cn/openapi/text/overseas/v1"></label>
-        <label class="field">文本模型编码<input id="textModel" required maxlength="160" placeholder="填写账号已开通的模型编码"></label>
-        <label class="field">文本 API Key<input id="textKey" type="password" required autocomplete="off" spellcheck="false"></label>
-        <div class="settings-save"><button type="submit" class="primary">应用配置</button><button type="button" id="clearText" hidden>清除</button></div>
-      </form>
-      <p class="note" id="textStatus" role="status">未配置，使用演示解析。</p>
-      <p class="note">密钥保留在当前页面，刷新后清除。调用由供应商计费。</p>
-    </div>
+    <div id="textPanel" hidden></div>
   </div>
 </dialog>
 </body>

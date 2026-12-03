@@ -108,31 +108,39 @@ function showAsset() {
   if(!ep)return;
   const groups=ep.analysis||ep.source;
   const cards=groups[assetKeys[state.type]];
-  $('assetPicker').replaceChildren(...cards.map(item=>new Option(assetTitle(item),item.id)));
-  const card=cards.find(item=>item.id===ep.selectedAsset)||cards[0];
-  $('assetCard').hidden=!card;
-  $('assetPickerField').hidden=cards.length<2;
-  $('generateAssets').disabled=assetBatchRunning||episodeAssets(groups).every(pictureReady);
-  $('demoAddAsset').textContent='＋ 新增'+state.type;
+  const all=episodeAssets(groups);
+  const ready=all.filter(pictureReady).length;
+  $('generateAssets').disabled=assetBatchRunning||ready===all.length;
+  const add=$('demoAddAsset');
+  add.textContent='＋ 新增'+state.type;
   filters.forEach(button=>{
     const selected=button.dataset.type===state.type;
     button.textContent=button.dataset.type+' · '+groups[assetKeys[button.dataset.type]].length;
     button.classList.toggle('selected',selected);
     button.setAttribute('aria-pressed',String(selected));
   });
-  if(!card){$('assetStatus').textContent=ep.assetError||'本集暂无'+state.type;return;}
-  $('assetPicker').value=card.id;
-  $('assetName').textContent=assetTitle(card);
-  $('originalAssetName').textContent=card.englishName?card.name:'';
-  $('assetDescription').textContent=card.description;
-  const generated=$('generatedAsset');
-  const url=generatedPictures.get(card.id);
-  generated.hidden=!url;
-  generated.alt=assetTitle(card)+'主图';
-  if(url&&generated.getAttribute('src')!==url)generated.src=url;
-  if(!url)generated.removeAttribute('src');
-  $('waitingArt').hidden=Boolean(url);
-  $('assetStatus').textContent=ep.assetError||(ep.assetJob?'正在准备本集缺少的主图…':url?'当前主图已就绪。':'待生成主图。');
+  const rendered=cards.map(asset=>{
+    const card=$('assetCardTemplate').content.firstElementChild.cloneNode(true);
+    const image=card.querySelector('img');
+    const url=generatedPictures.get(asset.id);
+    if(url){
+      image.src=url;
+      image.alt=assetTitle(asset)+'主图';
+      image.hidden=false;
+      card.querySelector('.empty').hidden=true;
+    }
+    const details=card.querySelector('button');
+    details.querySelector('small').textContent=asset.englishName?asset.name:'';
+    details.querySelector('strong').textContent=assetTitle(asset);
+    details.onclick=()=>{
+      openDemoDialog(safeHtml(assetTitle(asset)),'<p id="detailsDescription"></p>');
+      $('detailsDescription').textContent=asset.description;
+    };
+    return card;
+  });
+  $('demoAssets').replaceChildren(...rendered,add);
+  $('assetStatus').textContent=ep.assetError||(ep.assetJob?'正在生成本集主图…':
+    !cards.length?'本集暂无'+state.type:'本集主图已生成 '+ready+' / '+all.length+' 张。');
 }
 function updatePrompt() {
   const ep=currentEpisode();
@@ -307,7 +315,6 @@ $('parse').onclick = async () => {
   try {
     const result=await analyzeFilm(service,ep.source.title,ep.file,ep.duration);
     if(service!==textService)return;
-    ep.selectedAsset=null;
     ep.analysis=result;
     for(const clip of ep.clips)clip.prompt=null;
     ep.unlocked=episodeAssets(result).length?1:2;
@@ -316,7 +323,10 @@ $('parse').onclick = async () => {
     $('jsonToggle').disabled=$('downloadAnalysis').disabled=false;
     $('parseBadge').textContent='✓ 已生成 JSON 资产';
     $('parseStatus').textContent = '原片解析完成' + ' · '+result.shots.length+' 个镜头 · '+result.characters.length+' 个角色 · '+result.scenes.length+' 个场景 · '+result.objects.length+' 个道具';
-    showStep(state.step);
+    if(state.step===0){
+      state.type=Object.keys(assetKeys).find(type=>result[assetKeys[type]].length)||'角色';
+      showStep(1);
+    }else showStep(state.step);
   } catch (error) {
     if(service===textService&&ep===currentEpisode()){
       if(error.code==='TEXT_AUTH')promptForTextKey(error.message);
@@ -409,10 +419,6 @@ $('clipListItem').onchange=()=>{
 $('originalUpload').ontimeupdate=()=>{
   const ep=currentEpisode(),player=$('originalUpload');
   if(ep&&state.step===2&&player.currentTime>=selectedClip(ep).end)player.pause();
-};
-$('assetPicker').onchange=()=>{
-  currentEpisode().selectedAsset=$('assetPicker').value;
-  showAsset();
 };
 $('prompt').oninput = () => { selectedClip(currentEpisode()).prompt=$('prompt').value;highlightPrompt(); };
 $('prompt').onscroll=()=>{$('roleMirror').scrollTop=$('prompt').scrollTop;};
@@ -509,7 +515,6 @@ function openManualAsset(){
     if(!name||!description)return;
     const asset={id:crypto.randomUUID(),name,description};
     ep.analysis[assetKeys[kind]].push(asset);
-    ep.selectedAsset=asset.id;
     $('json').textContent=JSON.stringify(ep.analysis,null,2);
     $('demoDialog').close();
     showAsset();
@@ -692,10 +697,6 @@ $('refreshDemo').onclick=async()=>{
     ep.videoJob=false;
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
   }
-};
-$('assetDetails').onclick=()=>{
-  openDemoDialog(safeHtml($('assetName').textContent),'<p id="detailsDescription"></p>');
-  $('detailsDescription').textContent=$('assetDescription').textContent;
 };
 $('downloadAnalysis').onclick=()=>{
   const analysis=currentEpisode()?.analysis;

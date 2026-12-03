@@ -6,9 +6,9 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-11">
+  <link rel="stylesheet" href="demo.css?v=studio-13">
   <script src="media-providers.js?v=studio-11" defer></script>
-  <script src="demo.js?v=studio-12" defer></script>
+  <script src="demo.js?v=studio-13" defer></script>
 </head>
 <body>
 <header>
@@ -53,17 +53,18 @@
       <button type="button" data-type="场景" aria-pressed="false">场景 · 0</button>
       <button type="button" data-type="道具" aria-pressed="false">道具 · 0</button>
     </div>
-    <label class="field" id="assetPickerField" hidden>当前资产<select id="assetPicker"></select></label>
     <div class="assets character-assets" id="demoAssets">
-      <article id="assetCard" class="asset">
-        <div class="character-pair">
-          <div class="redrawn-character"><img id="generatedAsset" hidden alt=""><div class="empty" id="waitingArt">待生成主图</div><span class="character-frame-label">新</span></div>
-        </div>
-        <div class="character-meta"><button class="inner asset-edit" id="assetDetails"><small id="originalAssetName"></small><strong id="assetName"></strong></button></div>
-      </article>
       <button class="asset add-asset" id="demoAddAsset" data-demo-tool="add">＋ 新增角色</button>
     </div>
-    <p id="assetDescription" hidden></p><small id="assetStatus" role="status"></small>
+    <template id="assetCardTemplate">
+      <article class="asset">
+        <div class="character-pair asset-card-media">
+          <div class="redrawn-character"><img hidden alt=""><div class="empty">待生成主图</div></div>
+        </div>
+        <button type="button" class="inner asset-edit"><small></small><strong></strong></button>
+      </article>
+    </template>
+    <small id="assetStatus" role="status"></small>
   </section>
 
   <section class="stage stack" id="editor" hidden>

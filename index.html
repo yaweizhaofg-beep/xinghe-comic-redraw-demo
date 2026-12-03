@@ -6,13 +6,13 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
   <link rel="preload" as="image" href="media/station.jpg">
-  <link rel="stylesheet" href="style.css?v=studio-6">
-  <link rel="stylesheet" href="demo.css?v=studio-6">
-  <script src="demo.js?v=studio-6" defer></script>
+  <link rel="stylesheet" href="style.css?v=studio-7">
+  <link rel="stylesheet" href="demo.css?v=studio-7">
+  <script src="demo.js?v=studio-7" defer></script>
 </head>
 <body>
 <header>
-  <div class="brand">星核耀火 <small>/ 漫剧转绘</small></div>
+  <div class="brand"><span class="brand-logo" role="img" aria-label="星核耀火"></span><small>/ 漫剧转绘</small></div>
   <nav id="steps" aria-label="转绘步骤">
     <button type="button" data-step="0" class="current" aria-current="step"><i>1</i> 原片输入</button>
     <button type="button" data-step="1" disabled><i>2</i> 资产确认</button>
@@ -31,7 +31,7 @@
 
   <section class="stage stack" id="source">
     <div class="line"><h2>原片输入</h2><button data-demo-tool="upload">上传视频</button></div>
-    <label class="field">作品名称<input id="projectName" value="车站来信"></label>
+    <label class="field"><input id="projectName" aria-label="作品名称" placeholder="作品名称" value="车站来信"></label>
     <section class="parse-panel">
       <div class="line"><div><h3>视频解析技能</h3><small>剧情、镜头、角色、场景、道具和声音先拆成 JSON。</small></div>
         <div class="parse-actions"><div class="task-action"><button class="primary" id="parse">解析原片 · 生成 JSON</button><small class="points-estimate">演示无需积分</small></div></div>

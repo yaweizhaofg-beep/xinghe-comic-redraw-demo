@@ -501,15 +501,15 @@ for (const id of ['language','style','imageRatio','videoRatio']) {
 }
 
 const toolGlyphs={
-  episodes:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-10h4m-4 4h4"/>',
+  episodes:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16m4-11 5 3-5 3Z"/>',
   upload:'<path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
-  batch:'<rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10m-5-13h5m-5 4h5"/>',
+  batch:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 5 9 5 9-5"/>',
   refs:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 17 5-4 3 3 4-5 6 7"/>',
-  people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 2a5 5 0 0 1 3 5v2"/>',
+  people:'<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="9" r="3"/><path d="M6 19a6 6 0 0 1 12 0"/>',
   scene:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 6-6 5 5 2-2 5 5"/><circle cx="16" cy="8" r="1"/>',
   object:'<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5m-9 5v8"/>',
   bills:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6"/>',
-  settings:'<path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 4v4m8 2v4M6 16v4"/>'
+  settings:'<path d="M4 7h6m4 0h6M4 17h10m4 0h2M14 5v4h-4V5Zm4 10v4h-4v-4Z"/>'
  };
 function dockButton(action,label,icon,extra=''){
   return '<button class="dock-tool" data-demo-tool="'+action+'" aria-label="'+label+'" data-tooltip="'+label+'" '+extra+'>'+

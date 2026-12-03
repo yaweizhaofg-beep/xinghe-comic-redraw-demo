@@ -563,3 +563,74 @@ button.danger { color: #e4a798; }
 .asset .asset-edit strong { font-size: 14px; font-weight: 600; }
 .character-meta .asset-tools .asset-icon { width: 28px; height: 28px; border-color: var(--control-edge); background: var(--raised); }
 .character-meta .asset-tools .asset-icon svg { width: 16px; height: 16px; }
+
+/* Monitor, episode navigator and inspector */
+body > header { min-height:52px; padding-block:4px; }
+body > footer { height:30px; font-size:11px; }
+#steps button { border-radius:0; background:transparent; border:0; border-bottom:2px solid transparent; padding:8px 12px; }
+#steps button.current { background:transparent; border-color:var(--hot); color:var(--ink); }
+#steps i { border:0; border-radius:4px; background:var(--raised); }
+#steps .current i { background:var(--hot); color:#231b16; }
+#work .rail { padding:16px 6px; gap:3px; scrollbar-gutter:auto; }
+.rail .episode-row { border-radius:6px; }
+.rail .episode-row:has(.selected) { background:var(--selected); box-shadow:inset 3px 0 var(--hot); }
+.rail .episode-row > button.selected { background:transparent; border-color:transparent; }
+#work .rail .episode-upload { white-space:nowrap; text-align:center; border:1px dashed var(--control-edge); margin-top:8px; padding:7px 3px; }
+#work .inspector { padding:18px 14px; align-content:start; gap:14px; }
+.inspector > h2 { border-bottom:1px solid var(--edge); padding-bottom:12px; }
+.inspector label.field, .stage > label.field { margin:0; gap:5px; }
+.field select,.field input:not([type=checkbox]) { min-height:34px; padding:6px 9px; }
+#work .tool-dock { padding:10px 4px; align-items:center; gap:4px; }
+.tool-dock .dock-tool { width:32px; height:34px; border-radius:6px; }
+.dock-tool svg,.asset-icon svg { stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.stage:has(> .parse-panel):not([hidden]) { display:flex; flex-direction:column; align-items:stretch; gap:10px; }
+.stage:has(> .parse-panel) > * { flex:none; }
+.stage > .parse-panel { order:2; }
+.stage > .parse-panel + .frame { order:0; align-self:center; margin-inline:auto; }
+.stage > .frame + .line { order:1; }
+.stage:has(> .parse-panel) > .frame, .pair .frame {
+  aspect-ratio:16/9; height:auto; width:100%; min-height:0; max-height:none; align-self:start;
+}
+.frame > :is(video,canvas) { position:absolute; inset:0; object-fit:contain; }
+.stage .parse-panel { border-radius:8px; padding:12px; gap:8px; }
+.parse-panel .mini { justify-self:start; background:transparent; border:0; color:var(--soft); padding:3px 0; }
+.parse-panel .parse-status { padding:6px 8px; gap:6px; font-size:12px; }
+.stage .tabs { gap:0; border-bottom:1px solid var(--edge); }
+.stage .tabs button { border:0; background:transparent; padding:8px 14px; border-radius:0; }
+.stage .tabs .selected { box-shadow:inset 0 -2px var(--hot); }
+.character-meta { border-top:1px solid var(--edge); }
+.assets .asset:hover { border-color:#766859; }
+.clip-toolbar { padding:3px; border:1px solid var(--edge); border-radius:8px; }
+.clip-toolbar button { border:0; background:transparent; }
+dialog h2 { font-size:18px; padding-bottom:12px; border-bottom:1px solid var(--edge); }
+dialog .close { width:30px; height:30px; border-radius:50%; }
+@media(min-width:751px){
+  #work { --episodes:clamp(104px,9vw,152px); --settings:clamp(192px,21vw,320px); grid-template-columns:var(--episodes) minmax(0,1fr) var(--settings) 44px; }
+  #work.episodes-collapsed { grid-template-columns:0 minmax(0,1fr) var(--settings) 44px; }
+  #work > .stage { padding:16px clamp(12px,1.6vw,28px); }
+  .stage:has(> .parse-panel) > .frame { width:min(100%,max(320px,calc((100dvh - 370px) * 1.77778))); justify-self:center; }
+}
+@media(max-width:750px){
+  #work .rail { flex-direction:row; gap:6px; }
+  #work .rail .episode-upload { margin:0; }
+  .pair { grid-template-columns:1fr; }
+  #steps button { padding-inline:6px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,.btn,.asset,.field select,.field input {
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms cubic-bezier(.2,.8,.2,1);
+  }
+  @media (hover:hover) {
+    button:not(:disabled):hover,.btn:hover { border-color:#756c60; }
+    .tool-dock .dock-tool:hover svg,.asset-tools button:hover svg { transform:translateY(-1px); }
+    .dock-tool svg,.asset-icon svg { transition:transform 150ms ease; }
+  }
+  button:not(:disabled):active,.btn:active { transform:scale(.97); }
+  dialog[open] { animation:dialog-in 180ms cubic-bezier(.2,.8,.2,1); }
+  dialog[open].model-drawer { animation:drawer-in 200ms ease-out; }
+  .stage:not([hidden]) { animation:stage-in 160ms ease-out; }
+}
+@keyframes dialog-in { from { opacity:0; transform:translateY(6px) scale(.99); } }
+@keyframes drawer-in { from { opacity:0; transform:translateX(14px); } }
+@keyframes stage-in { from { opacity:.7; } }

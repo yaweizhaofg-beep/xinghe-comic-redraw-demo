@@ -7,8 +7,9 @@
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
   <link rel="stylesheet" href="demo.css?v=studio-14">
-  <script src="media-providers.js?v=studio-11" defer></script>
-  <script src="demo.js?v=studio-14" defer></script>
+  <script src="media-providers.js?v=studio-15" defer></script>
+  <script src="project-store.js" defer></script>
+  <script src="demo.js?v=studio-15" defer></script>
 </head>
 <body>
 <header>
@@ -112,7 +113,7 @@
   </aside>
   <aside class="tool-dock" id="demoTools" aria-label="快捷工具"></aside>
 </div></main>
-<footer><span id="title">未命名作品</span><span>● 公开工作台</span><details class="project-menu"><summary>工程 ▴</summary><div><button id="downloadAnalysis" disabled>导出解析 JSON</button></div></details></footer>
+<footer><span id="title">未命名作品</span><span>● 公开工作台</span><span id="saveState" role="status"></span><details class="project-menu"><summary>工程 ▴</summary><div><button id="downloadAnalysis" disabled>导出解析 JSON</button></div></details></footer>
 
 <dialog id="demoDialog"><form method="dialog"><button aria-label="关闭" class="close">×</button></form><div id="demoModal"></div></dialog>
 <dialog id="dialog" class="model-drawer" aria-labelledby="textSettingsTitle">

@@ -41,6 +41,87 @@ const episodeAssets = source => [...source.characters,...source.scenes,...source
 const assetTitle = asset => asset.englishName||asset.name;
 let textService = null;
 const viewNames = ['source', 'assets', 'editor'];
+const projectFields=['projectName','language','style','imageRatio','videoRatio'];
+const modelDrafts={};
+let storageReady=false;
+let saveQueue=Promise.resolve();
+let saveRevision=0;
+
+function publicService(service){
+  return service && {endpoint:String(service.endpoint),model:service.model,route:service.route};
+}
+function sameService(first,second){
+  return first&&second&&String(first.endpoint)===String(second.endpoint)&&first.model===second.model&&
+    (first.route||'')===(second.route||'');
+}
+
+function saveProject(){
+  if(!storageReady)return Promise.resolve();
+  const revision=++saveRevision;
+  $('saveState').textContent='正在保存…';
+  const assets=new Set(episodes.flatMap(ep=>ep.analysis?episodeAssets(ep.analysis).map(asset=>asset.id):[]));
+  const saved={
+    fields:Object.fromEntries(projectFields.map(id=>[id,$(id).value])),
+    state:{...state},
+    modelDrafts:{...modelDrafts},
+    episodes:episodes.map(({source,file,duration,analysis,unlocked,clipIndex,clips})=>({
+      source,file,duration,analysis,unlocked,clipIndex,
+      clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl})=>({
+        start,end,prompt,videoUrl,video,videoMessage,referenceVideoUrl,
+        videoTask:videoTask&&{id:videoTask.id,service:publicService(videoTask.service)}
+      }))
+    })),
+    images:[...generatedPictures].filter(([id])=>assets.has(id)),
+    pendingImages:[...pendingPictures].filter(([id,task])=>assets.has(id)&&task.service.star).map(([id,task])=>[
+      id,{...task,service:{...publicService(task.service),star:true}}
+    ])
+  };
+  saveQueue=saveQueue.then(async()=>{
+    if(revision!==saveRevision)return;
+    await projectStore.save(saved);
+    if(revision===saveRevision)$('saveState').textContent='已保存到此浏览器';
+  }).catch(()=>{
+    if(revision===saveRevision)$('saveState').textContent='保存失败，请检查浏览器存储空间';
+  });
+  return saveQueue;
+}
+
+async function restoreProject(){
+  document.body.inert=true;
+  $('saveState').textContent='正在读取本地工程…';
+  try{
+    const saved=await projectStore.load();
+    if(!saved){
+      showEpisode(0);
+      storageReady=true;
+      $('saveState').textContent='更改会自动保存到此浏览器';
+      return;
+    }
+    for(const id of projectFields)if(saved.fields?.[id]!=null)$(id).value=saved.fields[id];
+    for(const [kind,draft] of Object.entries(saved.modelDrafts||{})){
+      const form=$(kind+'Panel')?.querySelector('form');
+      if(!form)continue;
+      for(const field of ['base','model','route'])if(form.elements[field]&&draft[field]!=null)form.elements[field].value=draft[field];
+      modelDrafts[kind]=draft;
+    }
+    for(const [id,url] of saved.images||[])generatedPictures.set(id,url);
+    for(const [id,task] of saved.pendingImages||[])pendingPictures.set(id,task);
+    for(const ep of saved.episodes||[]){
+      episodes.push({...ep,url:URL.createObjectURL(ep.file),parsing:false,assetJob:false});
+    }
+    $('projectName').oninput();
+    showEpisode(Math.min(saved.state?.episode||0,Math.max(episodes.length-1,0)));
+    if(Object.hasOwn(assetKeys,saved.state?.type))state.type=saved.state.type;
+    showStep(Math.min(saved.state?.step||0,currentEpisode()?.unlocked||0));
+    storageReady=true;
+    $('saveState').textContent='已从此浏览器恢复工程';
+  }catch{
+    $('saveState').textContent='无法读取本地工程，本次更改不会自动保存';
+  }finally{
+    document.body.inert=false;
+  }
+}
+
 function showStep(step) {
   const ep = currentEpisode();
   if (step < 0 || step > (ep?.unlocked??0)) return;
@@ -76,6 +157,7 @@ function showStep(step) {
     renderVideoReferences();
     previewVideo();
   }
+  saveProject();
 }
 function showEpisode(index) {
   state.episode = index;
@@ -295,7 +377,10 @@ function referenceDialog(confirm){
     '<label class="ref"><input type="checkbox" value="'+asset.id+'" '+(ready?'checked':'disabled')+'> '+type+' · '+safeHtml(assetTitle(asset))+(ready?'':' · 待生成')+'</label>').join('');
   openDemoDialog(confirm?'提交视频转绘':'参考素材','<div class="stack" id="demoReferenceOptions">'+choices+'</div>'+
     (confirm? ('<label class="field">原片片段 HTTPS 地址（可选）<input type="url" id="referenceVideoUrl" placeholder="填写云端可访问的当前片段地址"></label>')+'<p class="note">'+(mediaServices.video?'提交至已配置的视频服务，由供应商计费。参考图需使用真实生图返回的 HTTPS 链接。':'请先在右侧模型设置中配置视频服务。')+'</p><button id="confirmDemoVideo" class="primary">提交视频生成</button><p id="demoReferenceStatus" role="status"></p>':''));
-  if(confirm)$('confirmDemoVideo').onclick=generateDemoVideo;
+  if(confirm){
+    $('referenceVideoUrl').value=selectedClip(currentEpisode()).referenceVideoUrl||'';
+    $('confirmDemoVideo').onclick=generateDemoVideo;
+  }
 }
 function setTextService(service) {
   textService = service;
@@ -414,7 +499,7 @@ function previewVideo() {
 }
 
 stepButtons.forEach(button => button.addEventListener('click', () => showStep(Number(button.dataset.step))));
-filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); }));
+filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); saveProject(); }));
 $('next').onclick = () => showStep(state.step + 1);
 $('back').onclick = () => showStep(state.step - 1);
 $('parse').onclick = async () => {
@@ -434,7 +519,7 @@ $('parse').onclick = async () => {
     ep.analysis=result;
     for(const clip of ep.clips)clip.prompt=null;
     ep.unlocked=episodeAssets(result).length?1:2;
-    if(ep!==currentEpisode())return;
+    if(ep!==currentEpisode()){saveProject();return;}
     $('json').textContent = JSON.stringify(ep.analysis, null, 2);
     $('jsonToggle').disabled=$('downloadAnalysis').disabled=false;
     $('parseBadge').textContent='✓ 已生成 JSON 资产';
@@ -467,11 +552,13 @@ $('generateAssets').onclick = async () => {
     for(const asset of episodeAssets(ep.analysis||ep.source)) {
       if(pictureReady(asset))continue;
       const pending=pendingPictures.get(asset.id);
-      const task=pending?.service===service&&!pending.terminal ? pending :
+      const task=sameService(pending?.service,service)&&!pending.terminal ? {...pending,service} :
         {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+'，画面比例 '+ratio,ratio};
       pendingPictures.set(asset.id,task);
-      generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task));
+      if(service.star)await saveProject();
+      generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject));
       pendingPictures.delete(asset.id);
+      saveProject();
     }
   } catch(error) {
     ep.assetError=error.message;
@@ -480,6 +567,7 @@ $('generateAssets').onclick = async () => {
     if(episodeAssets(ep.analysis||ep.source).every(pictureReady))ep.unlocked=2;
     if(state.step===1)showStep(1);
     if(state.step===2)renderVideoReferences();
+    saveProject();
   }
 };
 $('generateVideo').onclick = () => referenceDialog(true);
@@ -505,14 +593,16 @@ async function generateDemoVideo(){
   };
   update('正在提交视频任务…');
   try {
+    ep.referenceVideoUrl=link;
     const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),link);
-    ep.videoTask={id,service};
+    ep.videoTask={id,service:publicService(service)};
     update('已提交任务 '+id+'，点击「刷新任务」查询结果。');
   } catch(error) {
     update(error.message);
   } finally {
     ep.videoJob=false;
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
+    saveProject();
   }
 }
 $('playCompare').onclick = () => {
@@ -536,10 +626,10 @@ $('originalUpload').ontimeupdate=()=>{
   const ep=currentEpisode(),player=$('originalUpload');
   if(ep&&state.step===2&&player.currentTime>=selectedClip(ep).end)player.pause();
 };
-$('prompt').oninput = () => { selectedClip(currentEpisode()).prompt=$('prompt').value;highlightPrompt(); };
+$('prompt').oninput = () => { selectedClip(currentEpisode()).prompt=$('prompt').value;highlightPrompt();saveProject(); };
 $('prompt').onscroll=()=>{$('roleMirror').scrollTop=$('prompt').scrollTop;};
 for (const id of ['language','style','imageRatio','videoRatio']) {
-  $(id).onchange = () => { if(state.step===1)showAsset(); if(state.step===2){updatePrompt();previewVideo();} };
+  $(id).onchange = () => { if(state.step===1)showAsset(); if(state.step===2){updatePrompt();previewVideo();} saveProject(); };
 }
 
 const toolGlyphs={
@@ -634,6 +724,7 @@ function openManualAsset(){
     $('json').textContent=JSON.stringify(ep.analysis,null,2);
     $('demoDialog').close();
     showAsset();
+    saveProject();
   };
 }
 $('demoTools').innerHTML=
@@ -711,14 +802,13 @@ for(const [kind,label,path,defaultModel] of companyServices){
     if(isImage) form.elements.route.value=row.route??'';
   };
   choices.onchange=choose;
-  const resetCatalog=()=>{
+  const resetCatalog=(clearRoute=true)=>{
     choices.replaceChildren(new Option('刷新模型目录后选择',''));
     rows=[];
-    if(isImage)form.elements.route.value='';
+    if(isImage&&clearRoute)form.elements.route.value='';
   };
-  for(const name of ['base','key']){
-    form.elements[name].addEventListener('input',resetCatalog);
-  }
+  form.elements.base.addEventListener('input',()=>resetCatalog());
+  form.elements.key.addEventListener('input',()=>resetCatalog(rows.length>0));
   refresh.onclick=async()=>{
     const draft=read();
     refresh.disabled=true;
@@ -760,10 +850,15 @@ for(const [kind,label,path,defaultModel] of companyServices){
   };
   form.onsubmit=event=>{
     event.preventDefault();
-    try{update(mediaProviders.configure(kind,read()));}
+    try{
+      const draft=read();
+      update(mediaProviders.configure(kind,draft));
+      modelDrafts[kind]={base:draft.base,model:draft.model,route:draft.route};
+      saveProject();
+    }
     catch(error){status.textContent=error.message==='Invalid URL'?'请输入有效的 HTTPS 基础地址。':error.message;}
   };
-  clear.onclick=()=>update(null);
+  clear.onclick=()=>{update(null);delete modelDrafts[kind];saveProject();};
 }
 const modelTabs=document.querySelectorAll('[data-model-tab]');
 function selectModelTab(kind){
@@ -791,17 +886,23 @@ $('jsonToggle').onclick=()=>{
   $('json').hidden=!$('json').hidden;
   $('jsonToggle').textContent=$('json').hidden?'查看 JSON 结构':'收起 JSON 结构';
 };
-$('projectName').oninput=()=>{$('title').textContent=$('projectName').value.trim()||'未命名作品';};
+$('projectName').oninput=()=>{$('title').textContent=$('projectName').value.trim()||'未命名作品';saveProject();};
 $('refreshDemo').onclick=async()=>{
   const ep=selectedClip(currentEpisode()),task=ep.videoTask;
   if(!task) {
     $('videoStatus').textContent=ep.videoUrl?'视频已生成。':'暂无已完成任务。';
     return;
   }
+  const service=mediaServices.video;
+  if(!sameService(task.service,service)){
+    openModelSettings('video');
+    $('videoPanel').querySelector('[role="status"]').textContent='请填入原任务所用视频模型的 API Key 并应用，以继续查询任务 '+task.id+'。';
+    return;
+  }
   ep.videoJob=true;
   previewVideo();
   try {
-    const result=await mediaProviders.queryVideo(task.service,task.id);
+    const result=await mediaProviders.queryVideo(service,task.id);
     ep.videoMessage='任务 '+task.id+' 尚未完成，可以稍后刷新。';
     if(result.url || result.failed) {
       ep.videoTask=null;
@@ -812,6 +913,7 @@ $('refreshDemo').onclick=async()=>{
   finally {
     ep.videoJob=false;
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
+    saveProject();
   }
 };
 $('downloadAnalysis').onclick=()=>{
@@ -822,4 +924,4 @@ $('downloadAnalysis').onclick=()=>{
   link.href=url;link.download=analysis.title+'.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
-showEpisode(0);
+restoreProject();

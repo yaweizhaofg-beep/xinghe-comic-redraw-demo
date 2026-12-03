@@ -62,7 +62,7 @@ const mediaProviders = (() => {
   }
 
   const httpsMedia = value => typeof value === 'string' && /^https:\/\//i.test(value) ? value : '';
-  async function image(service, prompt, ratio, pending) {
+  async function image(service, prompt, ratio, pending, onTask) {
     const path = 'images/generations';
     if (!service.star) {
       const result = await request(service, path, {model:service.model, prompt, size:sizes[ratio]});
@@ -75,6 +75,7 @@ const mediaProviders = (() => {
       const result = await request(service,path,{model_key:service.model, route_id:Number(service.route), prompt, aspect_ratio:ratio},pending.order);
       pending.id = (result.data ?? result).task_id;
       if (!pending.id) throw Error('星核未返回图片任务编号。');
+      await onTask?.();
     }
     for (let attempt=0; attempt<45; attempt++) {
       const response = await request(service, 'images/tasks/'+encodeURIComponent(pending.id));

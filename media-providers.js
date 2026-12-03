@@ -1,0 +1,91 @@
+'use strict';
+const mediaProviders = (() => {
+  const origin = 'https://ai-tools.xingyao-mcn.cn';
+  const starPaths = {image:'/openapi/v1', video:'/openapi/v1/seedance'};
+  const sizes = {'16:9':'1536x1024', '9:16':'1024x1536', '1:1':'1024x1024'};
+
+  function configure(kind, {base, model, key, route}) {
+    const url = new URL(base);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !model || !key) {
+      throw Error('请填写 HTTPS 基础地址、模型编码和密钥。');
+    }
+    const endpoint = url.href.replace(/\/+$/, '');
+    const star = endpoint === origin + starPaths[kind];
+    if (kind === 'image' && star && !route) throw Error('星核生图需要填写线路 ID。');
+    return {endpoint, model, key, route, star};
+  }
+
+  async function request(service, path, payload, orderKey) {
+    const headers = service.star ? {'X-API-KEY':service.key} : {Authorization:'Bearer '+service.key};
+    if (payload) headers['Content-Type'] = 'application/json';
+    if (orderKey) headers['Idempotency-Key'] = orderKey;
+    let response;
+    try {
+      response = await fetch(service.endpoint + '/' + path, {
+        method:payload ? 'POST' : 'GET', headers, body:payload ? JSON.stringify(payload) : undefined,
+        credentials:'omit', redirect:'error', signal:AbortSignal.timeout(60000)
+      });
+    } catch (error) {
+      throw Error(error.name === 'TimeoutError' ? '接口响应超时，请先核对供应商任务记录。' :
+        '浏览器连接失败，请检查 HTTPS 地址及供应商的跨域访问设置（CORS）。');
+    }
+    if (!response.ok) throw Error('供应商返回 HTTP ' + response.status + '，请检查配置或供应商任务记录。');
+    const result = await response.json().catch(() => { throw Error('供应商未返回有效 JSON。'); });
+    if (result.error || (result.code != null && Number(result.code) !== 0)) throw Error('供应商拒绝了请求，请查看供应商控制台。');
+    return result;
+  }
+
+  const httpsMedia = value => typeof value === 'string' && /^https:\/\//i.test(value) ? value : '';
+  async function image(service, prompt, ratio, pending) {
+    const path = 'images/generations';
+    if (!service.star) {
+      const result = await request(service, path, {model:service.model, prompt, size:sizes[ratio]});
+      const first = result.data?.[0];
+      const url = httpsMedia(first?.url) || (first?.b64_json ? 'data:image/png;base64,'+first.b64_json : '');
+      if (!url) throw Error('接口没有返回可用的图片。');
+      return url;
+    }
+    if (!pending.id) {
+      const result = await request(service,path,{model_key:service.model, route_id:Number(service.route), prompt, aspect_ratio:ratio},pending.order);
+      pending.id = (result.data ?? result).task_id;
+      if (!pending.id) throw Error('星核未返回图片任务编号。');
+    }
+    for (let attempt=0; attempt<45; attempt++) {
+      const response = await request(service, 'images/tasks/'+encodeURIComponent(pending.id));
+      const result = response.data ?? response;
+      if (result.status === 'succeeded') {
+        const url = httpsMedia(result.image_urls?.[0]);
+        if (url) return url;
+        throw Error('图片任务已完成，但成品链接暂不可用。');
+      }
+      if (['failed','expired','cancelled','canceled'].includes(result.status)) {
+        pending.terminal = true;
+        throw Error('图片任务未完成，请核对供应商记录。');
+      }
+      await new Promise(resolve => setTimeout(resolve,2500));
+    }
+    throw Error('图片仍在生成，再次点击生成可继续查询原任务。');
+  }
+
+  async function submitVideo(service, prompt, ratio, references) {
+    const content = [{type:'text', text:prompt}, ...references.map(url=>({type:'image_url',role:'reference_image',image_url:{url}}))];
+    const payload = {model:service.model, content, ratio, duration:6};
+    if(service.star) Object.assign(payload,{model_key:service.model,resolution:'720p',generate_audio:true});
+    const path = service.star ? 'generations' : 'contents/generations/tasks';
+    const response = await request(service,path,payload);
+    const result = response.data ?? response;
+    const id = result.id ?? result.task_id;
+    if (!id) throw Error('服务未返回视频任务编号，请先核对供应商任务记录。');
+    return id;
+  }
+  async function queryVideo(service, id) {
+    const path = service.star ? 'tasks/' : 'contents/generations/tasks/';
+    const response = await request(service,path+encodeURIComponent(id));
+    const result = response.data ?? response;
+    const url = httpsMedia(result.content?.video_url || result.video_url);
+    if (url) return {url};
+    if (['failed','expired','cancelled','canceled'].includes(result.status)) return {failed:true};
+    return {};
+  }
+  return {configure,image,submitVideo,queryVideo,httpsMedia};
+})();

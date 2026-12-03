@@ -35,6 +35,11 @@ const sequel = {
 const episodes = [sample,sequel].map(source=>({source,analysis:null,unlocked:0,video:false,prompt:null,parsing:false,assetJob:false,videoJob:false}));
 const state = {step:0, episode:0, type:'角色'};
 const pictures = new Map();
+const generatedPictures = new Map();
+const pendingPictures = new Map();
+let assetBatchRunning=false;
+const mediaServices = {image:null, video:null};
+const pictureReady = asset => pictures.has(asset.id) && (!mediaServices.image || generatedPictures.has(asset.id));
 const currentEpisode = () => episodes[state.episode];
 const sampleAssets = source => [...source.characters,...source.scenes,...source.objects];
 const assetTitle = asset => asset.englishName||asset.name;
@@ -89,7 +94,7 @@ function showEpisode(index) {
   $('parse').disabled=ep.parsing;
   $('generateAssets').disabled=ep.assetJob;
   $('generateVideo').disabled=ep.videoJob;
-  $('videoStatus').textContent=ep.video?'演示新片已就绪。点击「同步播放」对比。':'';
+  $('videoStatus').textContent=ep.videoMessage||'';
   $('json').hidden=true;
   $('jsonToggle').disabled=$('downloadAnalysis').disabled=!ep.analysis;
   $('parseBadge').textContent=ep.analysis?'✓ 已生成 JSON 资产':'等待解析';
@@ -204,18 +209,25 @@ function showAsset() {
   $('demoAssets').classList.toggle('character-assets',state.type==='角色');
   $('demoAddAsset').textContent='＋ 新增'+state.type;
   if(state.type==='角色')drawScene($('originalAssetFrame'),'source',state.episode===1?2:0.8);
-  canvas.hidden = owner===undefined;
+  const generated = $('generatedAsset');
+  const url = generatedPictures.get(card.id);
+  generated.hidden = !url;
+  generated.alt = assetTitle(card)+'主图';
+  if (url && generated.getAttribute('src')!==url) generated.src=url;
+  if (!url) generated.removeAttribute('src');
+  canvas.hidden = owner===undefined || Boolean(url);
   $('waitingArt').hidden = owner!==undefined;
   $('assetStatus').textContent=ep.assetJob?'正在准备本集缺少的主图…':owner===undefined?'待生成主图。':
     owner!==state.episode?'已复用第 '+(owner+1)+' 集的主图。':'本集主图已就绪。';
-  $('generateAssets').disabled=ep.assetJob||sampleAssets(ep.source).every(asset=>pictures.has(asset.id));
+  if(ep.assetError) $('assetStatus').textContent=ep.assetError;
+  $('generateAssets').disabled=assetBatchRunning||sampleAssets(ep.source).every(pictureReady);
   canvas.setAttribute('aria-label', assetTitle(card) + '演示主图');
   filters.forEach(button=>{
     const selected=button.dataset.type===state.type;
     button.classList.toggle('selected',selected);
     button.setAttribute('aria-pressed',String(selected));
   });
-  if (owner===undefined) return;
+  if (owner===undefined || url) return;
   setSize(canvas, $('imageRatio').value);
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
@@ -277,13 +289,13 @@ function renderVideoReferences(){
 function referenceOptions(){
   const source=currentEpisode().source;
   return [['角色',source.characters],['场景',source.scenes],['道具',source.objects]].flatMap(([type,items])=>
-    items.map(asset=>({type,asset,ready:pictures.has(asset.id)})));
+    items.map(asset=>({type,asset,ready:mediaServices.video ? Boolean(mediaProviders.httpsMedia(generatedPictures.get(asset.id))) : pictures.has(asset.id)})));
 }
 function referenceDialog(confirm){
   const choices=referenceOptions().map(({type,asset,ready})=>
-    '<label class="ref"><input type="checkbox" '+(ready?'checked':'disabled')+'> '+type+' · '+assetTitle(asset)+(ready?'':' · 待生成')+'</label>').join('');
+    '<label class="ref"><input type="checkbox" value="'+asset.id+'" '+(ready?'checked':'disabled')+'> '+type+' · '+assetTitle(asset)+(ready?'':' · 待生成')+'</label>').join('');
   openDemoDialog(confirm?'提交视频转绘':'参考素材','<div class="stack" id="demoReferenceOptions">'+choices+'</div>'+
-    (confirm?'<p class="note">使用所选参考图生成演示片段。</p><button id="confirmDemoVideo" class="primary">使用提示词和参考图生成</button><p id="demoReferenceStatus" role="status"></p>':''));
+    (confirm?'<p class="note">'+(mediaServices.video?'提交至已配置的视频服务，由供应商计费。参考图需使用真实生图返回的 HTTPS 链接。':'使用所选参考图生成演示片段。')+'</p><button id="confirmDemoVideo" class="primary">使用提示词和参考图生成</button><p id="demoReferenceStatus" role="status"></p>':''));
   if(confirm)$('confirmDemoVideo').onclick=generateDemoVideo;
 }
 function setTextService(service) {
@@ -372,12 +384,22 @@ function animate(draw, onEnd) {
 function previewVideo() {
   const canvas = $('redrawFrame');
   const ep=currentEpisode();
-  canvas.hidden = !ep.video;
+  const video = $('generatedVideo');
+  const url = ep.videoUrl;
+  canvas.hidden = !ep.video || Boolean(url);
+  if (video.getAttribute('src') !== (url || null)) {
+    video.pause();
+    if (url) video.src=url;
+    else video.removeAttribute('src');
+  }
+  video.hidden=!url;
   $('waitingVideo').hidden = ep.video;
   $('playCompare').disabled = !ep.video||!!compareAnimation;
-  $('refreshDemo').disabled=!ep.video;
-  $('demoHistory').textContent=ep.video?'演示版本 1 · 生成完成':'尚无版本';
-  if (!ep.video) return;
+  $('refreshDemo').disabled=(!ep.video&&!ep.videoTask)||ep.videoJob;
+  $('generateVideo').disabled=ep.videoJob||Boolean(ep.videoTask);
+  $('videoStatus').textContent=ep.videoMessage||'';
+  $('demoHistory').textContent=url?'供应商视频 · 生成完成':ep.video?'演示版本 1 · 生成完成':ep.videoTask?'已提交任务 '+ep.videoTask.id:'尚无版本';
+  if (!ep.video || url) return;
   setSize(canvas, $('videoRatio').value);
   drawScene(canvas, $('style').value);
 }
@@ -436,39 +458,76 @@ $('parse').onclick = async () => {
   }
 };
 $('generateAssets').onclick = async () => {
-  const index=state.episode,ep=currentEpisode();
-  ep.assetJob=true;
+  if(assetBatchRunning)return;
+  const index=state.episode,ep=currentEpisode(),service=mediaServices.image;
+  const ratio=$('imageRatio').value;
+  const style=$('style').selectedOptions[0].textContent;
+  assetBatchRunning=ep.assetJob=true;
+  ep.assetError='';
   showAsset();
-  await delay();
-  for(const asset of sampleAssets(ep.source))if(!pictures.has(asset.id))pictures.set(asset.id,index);
-  ep.assetJob=false;
-  ep.unlocked=2;
-  if(ep===currentEpisode())showStep(state.step);
+  try {
+    if (!service) await delay();
+    for(const asset of sampleAssets(ep.source)) {
+      if(service ? generatedPictures.has(asset.id) : pictures.has(asset.id)) continue;
+      if(service) {
+        const pending=pendingPictures.get(asset.id);
+        const task=pending?.service===service&&!pending.terminal ? pending :
+          {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+'，画面比例 '+ratio,ratio};
+        pendingPictures.set(asset.id,task);
+        generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task));
+        pendingPictures.delete(asset.id);
+      }
+      pictures.set(asset.id,index);
+    }
+  } catch(error) {
+    ep.assetError=error.message;
+  } finally {
+    assetBatchRunning=ep.assetJob=false;
+    if(sampleAssets(ep.source).some(asset=>pictures.has(asset.id)))ep.unlocked=2;
+    if(state.step===1)showStep(1);
+    if(state.step===2)renderVideoReferences();
+  }
 };
 $('generateVideo').onclick = () => referenceDialog(true);
 async function generateDemoVideo(){
-  if (!$('prompt').value.trim()) {
+  const prompt=$('prompt').value.trim();
+  if (!prompt) {
     $('demoReferenceStatus').textContent = '请先填写视频提示词。';
     return;
   }
-  const selected=$('demoReferenceOptions').querySelectorAll('input:checked:not(:disabled)').length;
-  if(!selected){
+  const selected=[...$('demoReferenceOptions').querySelectorAll('input:checked:not(:disabled)')];
+  if(!selected.length){
     $('demoReferenceStatus').textContent='请勾选至少一张可用参考图。';
     return;
   }
-  const ep=currentEpisode();
+  const ep=currentEpisode(), service=mediaServices.video;
+  if(ep.videoJob||ep.videoTask)return;
+  const refs=selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
   ep.videoJob=true;
-  ep.videoRefs=selected;
-  $('generateVideo').disabled = true;
+  $('generateVideo').disabled=true;
   $('demoDialog').close();
-  $('videoStatus').textContent = '正在准备演示新片…';
-  await delay();
-  ep.videoJob=false;
-  ep.video=true;
-  if(ep!==currentEpisode())return;
-  previewVideo();
-  $('videoStatus').textContent = '演示新片已就绪，使用 '+ep.videoRefs+' 张参考图。点击「同步播放」对比。';
-  $('generateVideo').disabled = false;
+  const update = message => {
+    ep.videoMessage=message;
+    if(ep===currentEpisode())previewVideo();
+  };
+  update(service?'正在提交视频任务…':'正在准备演示新片…');
+  try {
+    if(service) {
+      const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs);
+      ep.videoTask={id,service};
+      update('已提交任务 '+id+'，点击「刷新任务」查询结果。');
+    } else {
+      await delay();
+      ep.videoUrl='';
+      ep.video=true;
+      update('演示新片已就绪，使用 '+selected.length+' 张参考图。');
+    }
+  } catch(error) {
+    update(error.message);
+  } finally {
+    ep.videoJob=false;
+    if(ep===currentEpisode())previewVideo();
+  }
 }
 $('playSource').onclick = () => {
   if (sourceAnimation) return;
@@ -569,13 +628,46 @@ document.addEventListener('click',event=>{
     openDemoDialog(action==='upload'?'上传剧集':'新增资产','<p>公开体验使用内置的两集样例。可切换剧集查看资产和分镜。</p>');
   }
 });
+for(const [kind,label] of [['image','图片'],['video','视频']]){
+  $(kind+'Panel').innerHTML='<form class="stack">'+
+    '<label class="field">API 基础地址<input name="base" type="url" placeholder="'+
+    (kind==='image'?'https://供应商地址/v1':'https://供应商地址/api/v3')+'" required></label>'+
+    '<label class="field">模型编码<input name="model" required></label>'+
+    (kind==='image'?'<label class="field">星核线路 ID<input name="route" type="number" min="1" step="1" placeholder="使用星核图片接口时填写"></label>':'')+
+    '<label class="field">API Key<input name="key" type="password" autocomplete="off" required></label>'+
+    '<div class="settings-save"><button type="submit" class="primary">应用配置</button> <button type="button" data-clear hidden>恢复演示</button></div>'+
+    '</form><p class="note" role="status">当前使用'+label+'演示服务。</p>'+
+    '<p class="note">密钥仅保留在当前页面，刷新后清除。接口须允许网页跨域访问，真实调用由供应商计费。</p>'+
+    (kind==='image'?'<p class="note">支持 OpenAI 兼容生图和星核图片。兼容接口的像素尺寸按供应商规格选择，提示词会注明目标比例。</p>':
+    '<p class="note">支持 Seedance 任务接口和星核视频，使用提示词及已生成的 HTTPS 参考图。</p>');
+  const panel=$(kind+'Panel'), form=panel.querySelector('form'), status=panel.querySelector('[role="status"]');
+  const clear=panel.querySelector('[data-clear]');
+  const update=service=>{
+    mediaServices[kind]=service;
+    form.elements.key.value='';
+    clear.hidden=!service;
+    status.textContent=service?'已应用 '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'演示服务。';
+    $(kind+'ModelChoice').options[0].textContent=service?.model||'演示'+label+'模型';
+    if(kind==='video'){
+      $('activeVideoModel').textContent=service?.model||'演示视频模型';
+      $('videoCost').textContent=service?'调用由供应商计费':'演示无需积分';
+      renderVideoReferences();
+    }else if(state.step===1)showAsset();
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    try {
+      update(mediaProviders.configure(kind,Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,value.trim()]))));
+    }catch(error){status.textContent=error.message==='Invalid URL'?'请输入有效的 HTTPS 基础地址。':error.message;}
+  };
+  clear.onclick=()=>update(null);
+}
 for(const tab of document.querySelectorAll('[data-model-tab]')){
   tab.onclick=()=>{
-    const isText=tab.dataset.modelTab==='text';
-    for(const item of document.querySelectorAll('[data-model-tab]'))item.setAttribute('aria-selected',String(item===tab));
-    $('textPanel').hidden=!isText;
-    $('demoModelNotice').hidden=isText;
-    $('demoModelNotice').textContent=tab.textContent+'生成使用演示结果。';
+    for(const item of document.querySelectorAll('[data-model-tab]')){
+      item.setAttribute('aria-selected',String(item===tab));
+      $(item.dataset.modelTab+'Panel').hidden=item!==tab;
+    }
   };
 }
 $('jsonToggle').onclick=()=>{
@@ -583,7 +675,28 @@ $('jsonToggle').onclick=()=>{
   $('jsonToggle').textContent=$('json').hidden?'查看 JSON 结构':'收起 JSON 结构';
 };
 $('projectName').oninput=()=>{$('title').textContent=$('projectName').value.trim()||'未命名作品';};
-$('refreshDemo').onclick=()=>{$('videoStatus').textContent='演示任务已生成。';};
+$('refreshDemo').onclick=async()=>{
+  const ep=currentEpisode(),task=ep.videoTask;
+  if(!task) {
+    $('videoStatus').textContent=ep.videoUrl?'视频已生成。':'演示任务已生成。';
+    return;
+  }
+  ep.videoJob=true;
+  previewVideo();
+  try {
+    const result=await mediaProviders.queryVideo(task.service,task.id);
+    ep.videoMessage='任务 '+task.id+' 尚未完成，可以稍后刷新。';
+    if(result.url || result.failed) {
+      ep.videoTask=null;
+      ep.videoMessage=result.failed?'视频任务失败，请在供应商后台核对任务 '+task.id+'。':'新片已生成，可播放对照。';
+      if(result.url){ep.videoUrl=result.url;ep.video=true;}
+    }
+  }catch(error){ep.videoMessage=error.message;}
+  finally {
+    ep.videoJob=false;
+    if(ep===currentEpisode())previewVideo();
+  }
+};
 $('assetDetails').onclick=()=>{
   openDemoDialog($('assetName').textContent,'<p id="detailsDescription"></p>');
   $('detailsDescription').textContent=$('assetDescription').textContent;

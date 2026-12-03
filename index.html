@@ -6,9 +6,10 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="用内置样例体验漫剧转绘的原片解析、资产确认和片段编辑。">
   <link rel="preload" as="image" href="media/station.jpg">
-  <link rel="stylesheet" href="style.css?v=studio-7">
-  <link rel="stylesheet" href="demo.css?v=studio-7">
-  <script src="demo.js?v=studio-7" defer></script>
+  <link rel="stylesheet" href="style.css?v=studio-8">
+  <link rel="stylesheet" href="demo.css?v=studio-8">
+  <script src="media-providers.js?v=studio-8" defer></script>
+  <script src="demo.js?v=studio-8" defer></script>
 </head>
 <body>
 <header>
@@ -59,7 +60,7 @@
       <article id="assetCard" class="asset character-card">
         <div class="character-pair">
           <div class="original-character" id="originalAsset"><canvas width="320" height="320" id="originalAssetFrame"></canvas><span class="character-frame-label">原</span></div>
-          <div class="redrawn-character"><canvas width="640" height="360" id="assetFrame"></canvas><div class="empty" id="waitingArt">待生成主图</div><span class="character-frame-label">新</span></div>
+          <div class="redrawn-character"><canvas width="640" height="360" id="assetFrame"></canvas><img id="generatedAsset" hidden alt=""><div class="empty" id="waitingArt">待生成主图</div><span class="character-frame-label">新</span></div>
         </div>
         <div class="character-meta"><button class="inner asset-edit" id="assetDetails"><small id="originalAssetName"></small><strong id="assetName"></strong></button></div>
       </article>
@@ -74,7 +75,7 @@
     </div></div>
     <div class="pair">
       <div class="frame"><canvas id="originalFrame" width="640" height="360" aria-label="原片预览"></canvas><span class="flag">原片</span></div>
-      <div class="frame"><canvas id="redrawFrame" width="640" height="360" aria-label="新片预览"></canvas><div class="empty" id="waitingVideo">此片段尚无采用版本</div><span class="flag">新片</span></div>
+      <div class="frame"><canvas id="redrawFrame" width="640" height="360" aria-label="新片预览"></canvas><video id="generatedVideo" controls playsinline preload="metadata" hidden></video><div class="empty" id="waitingVideo">此片段尚无采用版本</div><span class="flag">新片</span></div>
     </div>
     <div class="line"><small id="clipCaption">车站来信　0.0s – 6.0s</small><button id="playCompare" class="mini" disabled>播放对照</button></div>
     <details class="fold"><summary>历史记录</summary><div class="stack"><small id="demoHistory">尚无版本</small></div></details>
@@ -84,8 +85,8 @@
     <h2>作品设置</h2>
     <label class="field">目标语言<select id="language"><option value="en">英语</option><option value="zh">中文</option></select></label>
     <label class="field">风格选择<select id="style"><option value="warm">欧美真人风格</option><option value="cool">东南亚真人风格</option></select></label>
-    <label class="field">图片模型<select><option>演示图片模型</option></select></label>
-    <label class="field">视频模型<select><option>演示视频模型</option></select></label>
+    <label class="field">图片模型<select id="imageModelChoice"><option>演示图片模型</option></select></label>
+    <label class="field">视频模型<select id="videoModelChoice"><option>演示视频模型</option></select></label>
     <div class="project-ratios">
       <label class="field">图片比例<select id="imageRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
       <label class="field">视频比例<select id="videoRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
@@ -93,7 +94,7 @@
   </aside>
   <aside class="inspector stack" id="clipSettings" hidden>
     <h2>多参生视频</h2>
-    <div class="submitbar"><small>演示视频模型</small><div class="task-action"><button class="primary wide" id="generateVideo">生成</button><small class="points-estimate">演示无需积分</small></div>
+    <div class="submitbar"><small id="activeVideoModel">演示视频模型</small><div class="task-action"><button class="primary wide" id="generateVideo">生成</button><small class="points-estimate" id="videoCost">演示无需积分</small></div>
       <small id="videoStatus" role="status"></small></div>
     <div><h3>参考素材</h3><div id="videoReferences" class="references"></div></div>
     <label class="field">提示词<span class="role-editor"><span id="roleMirror" aria-hidden="true"></span><textarea id="prompt" rows="10"></textarea></span></label>
@@ -112,7 +113,8 @@
       <button type="button" data-model-tab="video" role="tab" aria-selected="false">视频</button>
       <button type="button" data-model-tab="text" role="tab" aria-selected="true">文本</button>
     </div>
-    <p id="demoModelNotice" hidden></p>
+    <div id="imagePanel" hidden></div>
+    <div id="videoPanel" hidden></div>
     <div id="textPanel">
       <h3>文本供应商与模型</h3>
       <form id="textSettings">

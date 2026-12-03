@@ -6,9 +6,9 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-13">
+  <link rel="stylesheet" href="demo.css?v=studio-14">
   <script src="media-providers.js?v=studio-11" defer></script>
-  <script src="demo.js?v=studio-13" defer></script>
+  <script src="demo.js?v=studio-14" defer></script>
 </head>
 <body>
 <header>
@@ -59,9 +59,22 @@
     <template id="assetCardTemplate">
       <article class="asset">
         <div class="character-pair asset-card-media">
-          <div class="redrawn-character"><img hidden alt=""><div class="empty">待生成主图</div></div>
+          <button type="button" class="original-character" aria-label="放大原片参考" disabled>
+            <img hidden alt="原片参考"><span class="source-frame-status">暂无原片帧</span><span class="character-frame-label">原</span>
+          </button>
+          <div class="redrawn-character">
+            <button type="button" class="asset-thumb"><img hidden alt=""><span class="empty asset-image-status">待生成主图</span></button>
+            <span class="character-frame-label">新</span>
+          </div>
         </div>
-        <button type="button" class="inner asset-edit"><small></small><strong></strong></button>
+        <div class="character-meta">
+          <button type="button" class="inner asset-edit"><small></small><strong></strong></button>
+          <div class="asset-tools">
+            <button type="button" class="asset-icon" data-card-action="zoom" aria-label="放大图片" title="放大图片" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg></button>
+            <button type="button" class="asset-icon" data-card-action="options" aria-label="主图选项" title="主图选项"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+            <button type="button" class="asset-icon" data-card-action="delete" aria-label="删除角色" title="删除角色" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+          </div>
+        </div>
       </article>
     </template>
     <small id="assetStatus" role="status"></small>

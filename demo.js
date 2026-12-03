@@ -119,29 +119,143 @@ function showAsset() {
     button.classList.toggle('selected',selected);
     button.setAttribute('aria-pressed',String(selected));
   });
-  const rendered=cards.map(asset=>{
-    const card=$('assetCardTemplate').content.firstElementChild.cloneNode(true);
-    const image=card.querySelector('img');
-    const url=generatedPictures.get(asset.id);
-    if(url){
-      image.src=url;
-      image.alt=assetTitle(asset)+'主图';
-      image.hidden=false;
-      card.querySelector('.empty').hidden=true;
-    }
-    const details=card.querySelector('button');
-    details.querySelector('small').textContent=asset.englishName?asset.name:'';
-    details.querySelector('strong').textContent=assetTitle(asset);
-    details.onclick=()=>{
-      openDemoDialog(safeHtml(assetTitle(asset)),'<p id="detailsDescription"></p>');
-      $('detailsDescription').textContent=asset.description;
-    };
-    return card;
-  });
+  const rendered=cards.map(asset=>renderAssetCard(ep,asset,state.type));
   $('demoAssets').replaceChildren(...rendered,add);
   $('assetStatus').textContent=ep.assetError||(ep.assetJob?'正在生成本集主图…':
     !cards.length?'本集暂无'+state.type:'本集主图已生成 '+ready+' / '+all.length+' 张。');
 }
+function renderAssetCard(ep,asset,type){
+  const card=$('assetCardTemplate').content.firstElementChild.cloneNode(true);
+  const character=type==='角色';
+  card.classList.toggle('character-card',character);
+  const original=card.querySelector('.original-character');
+  original.hidden=!character;
+  if(character)loadAssetReference(ep,asset,original);
+  const thumb=card.querySelector('.asset-thumb');
+  const image=thumb.querySelector('img');
+  const placeholder=thumb.querySelector('.asset-image-status');
+  const url=generatedPictures.get(asset.id);
+  const details=card.querySelector('.asset-edit');
+  details.querySelector('small').textContent=asset.name;
+  details.querySelector('strong').textContent=assetTitle(asset);
+  const zoom=card.querySelector('[data-card-action="zoom"]');
+  const options=card.querySelector('[data-card-action="options"]');
+  const remove=card.querySelector('[data-card-action="delete"]');
+  const open=()=>openAssetOptions(ep,asset);
+  details.onclick=thumb.onclick=options.onclick=open;
+  zoom.onclick=()=>openAssetImage(assetTitle(asset),url);
+  remove.hidden=!character;
+  remove.disabled=ep.assetJob;
+  remove.onclick=()=>confirmAssetRemoval(ep,asset);
+  if(url){
+    image.alt=assetTitle(asset)+'主图';
+    image.onload=()=>{image.hidden=false;placeholder.hidden=true;zoom.hidden=false;};
+    image.onerror=()=>{image.hidden=true;placeholder.hidden=false;placeholder.textContent='主图暂不可用';zoom.hidden=true;};
+    image.src=url;
+  }
+  return card;
+}
+
+function openAssetImage(title,url){
+  openDemoDialog(safeHtml(title),'<img class="asset-image-preview" id="assetImagePreview" alt="">');
+  const image=$('assetImagePreview');
+  image.alt=title;
+  image.src=url;
+}
+
+function loadAssetReference(ep,asset,button){
+  const time=asset.referenceTime;
+  if(time==null)return;
+  ep.referenceFrames??=new Map();
+  if(!ep.referenceFrames.has(time))ep.referenceFrames.set(time,readReferenceFrame(ep,time));
+  ep.referenceFrames.get(time).then(url=>{
+    if(!url)return;
+    const image=button.querySelector('img');
+    image.src=url;
+    image.hidden=false;
+    button.querySelector('.source-frame-status').hidden=true;
+    button.disabled=false;
+    button.onclick=()=>openAssetImage(asset.name+' · 原片参考',url);
+  });
+}
+
+function readReferenceFrame(ep,time){
+  return new Promise(resolve=>{
+    const video=document.createElement('video');
+    const finish=url=>{
+      clearTimeout(timeout);
+      video.onloadeddata=video.onseeked=video.onerror=null;
+      video.removeAttribute('src');
+      video.load();
+      resolve(url);
+    };
+    const capture=()=>{
+      try{
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.min(video.videoWidth,640);
+        canvas.height=Math.round(video.videoHeight*canvas.width/video.videoWidth);
+        canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+        finish(canvas.toDataURL('image/jpeg',.84));
+      }catch{finish(null);}
+    };
+    const timeout=setTimeout(()=>finish(null),8000);
+    video.muted=true;
+    video.preload='auto';
+    video.onloadeddata=()=>{
+      if(time===0)capture();
+      else video.currentTime=Math.min(time,ep.duration-.001);
+    };
+    video.onseeked=capture;
+    video.onerror=()=>finish(null);
+    video.src=ep.url;
+  });
+}
+
+function openAssetOptions(ep,asset){
+  openDemoDialog(safeHtml(assetTitle(asset)),'<form id="assetOptionsForm" class="stack">'+
+    '<label class="field">资产描述<textarea name="description" required></textarea></label>'+
+    '<label class="field">替换主图（HTTPS 地址）<input name="imageUrl" type="url"></label>'+
+    '<button class="primary" type="submit">保存资产</button><p role="status"></p></form>');
+  const form=$('assetOptionsForm');
+  form.elements.description.value=asset.description;
+  form.elements.imageUrl.value=mediaProviders.httpsMedia(generatedPictures.get(asset.id));
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const url=form.elements.imageUrl.value.trim();
+    const description=form.elements.description.value.trim();
+    if(!description)return;
+    if(url&&!mediaProviders.httpsMedia(url)){
+      form.querySelector('[role="status"]').textContent='请输入有效的 HTTPS 图片地址。';
+      return;
+    }
+    if(url&&ep.assetJob){
+      form.querySelector('[role="status"]').textContent='本集正在生成图片，完成后可替换主图。';
+      return;
+    }
+    asset.description=description;
+    if(url)generatedPictures.set(asset.id,url);
+    if(episodeAssets(ep.analysis).every(pictureReady))ep.unlocked=2;
+    $('json').textContent=JSON.stringify(ep.analysis,null,2);
+    $('demoDialog').close();
+    showStep(1);
+  };
+}
+
+function confirmAssetRemoval(ep,asset){
+  openDemoDialog('删除角色','<p>从本集移除「'+safeHtml(assetTitle(asset))+'」及其主图引用？</p>'+
+    '<button type="button" class="danger" id="removeAssetConfirm">确认删除</button>');
+  $('removeAssetConfirm').onclick=()=>{
+    if(ep.assetJob)return;
+    ep.analysis.characters=ep.analysis.characters.filter(item=>item!==asset);
+    generatedPictures.delete(asset.id);
+    pendingPictures.delete(asset.id);
+    $('json').textContent=JSON.stringify(ep.analysis,null,2);
+    if(episodeAssets(ep.analysis).every(pictureReady))ep.unlocked=2;
+    $('demoDialog').close();
+    showStep(1);
+  };
+}
+
 function updatePrompt() {
   const ep=currentEpisode();
   const clip=selectedClip(ep);
@@ -202,7 +316,7 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
     reader.onerror=()=>reject(Error('无法读取原片文件。'));
     reader.readAsDataURL(file);
   });
-  const instruction='联合分析视频画面与原声音轨，禁止虚构。只输出简体中文 JSON：summary 字符串，shots 数组含 start、end（秒）、action；characters、scenes、objects 各为数组，包含 name、description，角色可加 englishName；audio_cues 数组含 start、end、speaker、text（原对白）、english（英文翻译）、sound。没有的类用空数组。保留真实发型服装与关键道具，听不清的对白留空。总时长 '+duration+' 秒。';
+  const instruction='联合分析视频画面与原声音轨，禁止虚构。只输出简体中文 JSON：summary 字符串，shots 数组含 start、end（秒）、action；characters、scenes、objects 各为数组，包含 name、description，角色可加 englishName 和 referenceTime（原片中角色清晰可见的秒数，只闻其声或看不清时填 null）；audio_cues 数组含 start、end、speaker、text（原对白）、english（英文翻译）、sound。没有的类用空数组。保留真实发型服装与关键道具，听不清的对白留空。总时长 '+duration+' 秒。';
   const messages=[{role:'user',content:[{type:'text',text:instruction},{type:'video_url',video_url:{url}}]}];
   let response;
   try {
@@ -252,7 +366,9 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
     audio_cues:analysis.audio_cues.filter(validRange).map(cue=>({...range(cue),speaker:clean(cue.speaker),text:clean(cue.text),english:clean(cue.english),sound:clean(cue.sound)}))};
   for(const group of Object.values(assetKeys)){
     normalized[group]=analysis[group].filter(item=>valid(item?.name)&&valid(item.description)).map(item=>({
-      id:crypto.randomUUID(),name:item.name,description:item.description,englishName:clean(item.englishName)
+      id:crypto.randomUUID(),name:item.name,description:item.description,englishName:clean(item.englishName),
+      referenceTime:group==='characters'&&Number.isFinite(item.referenceTime)&&item.referenceTime>=0&&item.referenceTime<duration
+        ?item.referenceTime:null
     }));
   }
   return normalized;

@@ -211,7 +211,13 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
       : '浏览器无法连接文本接口。请检查地址、网络，以及服务商是否允许网页跨域访问。');
   }
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw Error('文本接口鉴权失败，请检查密钥与模型权限。');
+    if (response.status === 401 || response.status === 403) {
+      const error = new Error(response.status === 401
+        ? '文本服务拒绝了当前 API Key，请更新密钥后重新应用配置。'
+        : '文本服务拒绝访问，请检查 API Key 是否有权使用所选模型。');
+      error.code='TEXT_AUTH';
+      throw error;
+    }
     throw Error('文本接口请求失败（HTTP ' + response.status + '）。');
   }
   let raw;
@@ -291,7 +297,10 @@ $('parse').onclick = async () => {
   const service = textService;
   const ep=currentEpisode();
   if(!ep)return;
-  if(!service){$('parseStatus').textContent='请先配置支持视频与音频的文本模型。';return;}
+  if(!service){
+    promptForTextKey('请填写文本 API Key，选择支持视频与音频的模型，再点「应用配置」。');
+    return;
+  }
   ep.parsing=true;
   $('parse').disabled = true;
   $('parseStatus').textContent = '正在解析原片画面与声音…';
@@ -309,7 +318,10 @@ $('parse').onclick = async () => {
     $('parseStatus').textContent = '原片解析完成' + ' · '+result.shots.length+' 个镜头 · '+result.characters.length+' 个角色 · '+result.scenes.length+' 个场景 · '+result.objects.length+' 个道具';
     showStep(state.step);
   } catch (error) {
-    if (service === textService&&ep===currentEpisode()) $('parseStatus').textContent = error.message;
+    if(service===textService&&ep===currentEpisode()){
+      if(error.code==='TEXT_AUTH')promptForTextKey(error.message);
+      else $('parseStatus').textContent=error.message;
+    }
   } finally {
     ep.parsing=false;
     if(ep===currentEpisode())$('parse').disabled=false;
@@ -517,7 +529,7 @@ document.addEventListener('click',event=>{
     const collapsed=$('work').classList.toggle('episodes-collapsed');
     trigger.setAttribute('aria-pressed',String(!collapsed));
   }else if(action==='settings'){
-    $('dialog').showModal();
+    openModelSettings();
   }else if(action==='upload'){
     openUpload();
   }else if(action==='refs'){
@@ -632,13 +644,27 @@ for(const [kind,label,path,defaultModel] of companyServices){
   };
   clear.onclick=()=>update(null);
 }
-for(const tab of document.querySelectorAll('[data-model-tab]')){
-  tab.onclick=()=>{
-    for(const item of document.querySelectorAll('[data-model-tab]')){
-      item.setAttribute('aria-selected',String(item===tab));
-      $(item.dataset.modelTab+'Panel').hidden=item!==tab;
-    }
-  };
+const modelTabs=document.querySelectorAll('[data-model-tab]');
+function selectModelTab(kind){
+  for(const tab of modelTabs){
+    const active=tab.dataset.modelTab===kind;
+    tab.setAttribute('aria-selected',String(active));
+    $(tab.dataset.modelTab+'Panel').hidden=!active;
+  }
+}
+function openModelSettings(kind){
+  if(kind)selectModelTab(kind);
+  if(!$('dialog').open)$('dialog').showModal();
+}
+function promptForTextKey(message){
+  $('parseStatus').textContent=message;
+  const panel=$('textPanel');
+  panel.querySelector('[role="status"]').textContent=message;
+  openModelSettings('text');
+  panel.querySelector('input[name="key"]').focus();
+}
+for(const tab of modelTabs){
+  tab.onclick=()=>selectModelTab(tab.dataset.modelTab);
 }
 $('jsonToggle').onclick=()=>{
   $('json').hidden=!$('json').hidden;

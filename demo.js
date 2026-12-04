@@ -103,6 +103,10 @@ async function restoreProject(){
       if(!form)continue;
       for(const field of ['base','model','route'])if(form.elements[field]&&draft[field]!=null)form.elements[field].value=draft[field];
       modelDrafts[kind]=draft;
+      if(draft.model){
+        if(kind!=='text')$(kind+'ModelValue').textContent=draft.model+' · 填写 Key';
+        $(kind+'Panel').querySelector('[role="status"]').textContent='已恢复 '+draft.model+'，填写 API Key 后即可应用。';
+      }
     }
     for(const [id,url] of saved.images||[])generatedPictures.set(id,url);
     for(const [id,task] of saved.pendingImages||[])pendingPictures.set(id,task);
@@ -788,6 +792,12 @@ const companyServices = [
 for(const [kind,label,path,defaultModel] of companyServices){
   const isImage=kind==='image';
   const panel=$(kind+'Panel');
+  if(kind!=='text'){
+    $(kind+'ModelChoice').onclick=()=>{
+      openModelSettings(kind);
+      panel.querySelector('input[name="key"]').focus();
+    };
+  }
   panel.innerHTML='<h3>'+label+'供应商与模型</h3><form class="stack">'+
     '<label class="field">'+label+' API 基础地址<input name="base" type="url" value="https://ai-tools.xingyao-mcn.cn'+path+'" required></label>'+
     '<label class="field">API Key<input name="key" type="password" autocomplete="off" spellcheck="false" required></label>'+
@@ -851,7 +861,7 @@ for(const [kind,label,path,defaultModel] of companyServices){
     }
     clear.hidden=!service;
     status.textContent=service?'密钥已应用 · '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'服务尚未配置。';
-    if(kind!=='text')$(kind+'ModelChoice').options[0].textContent=service?.model||'未配置'+label+'模型';
+    if(kind!=='text')$(kind+'ModelValue').textContent=service?.model||'配置'+label+'模型';
     if(kind==='video'){
       $('activeVideoModel').textContent=service?.model||'未配置视频模型';
       $('videoCost').textContent=service?'调用由供应商计费':'请先配置视频模型';

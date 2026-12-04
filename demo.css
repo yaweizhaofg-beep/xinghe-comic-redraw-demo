@@ -15,3 +15,7 @@
 
 #episodeList { gap:3px; }
 #openGenerated { color:var(--hot); }
+.model-field { display:grid; gap:5px; color:var(--soft); font-size:12px; min-width:0; }
+.model-choice { display:flex; align-items:center; gap:10px; min-width:0; min-height:34px; padding:6px 9px; text-align:left; color:var(--ink); }
+.model-choice span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.model-choice::after { content:""; flex:none; width:6px; height:6px; border-top:1px solid currentColor; border-right:1px solid currentColor; transform:rotate(45deg); }

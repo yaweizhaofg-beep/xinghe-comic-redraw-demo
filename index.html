@@ -6,10 +6,10 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-14">
+  <link rel="stylesheet" href="demo.css?v=studio-17">
   <script src="media-providers.js?v=studio-16" defer></script>
   <script src="project-store.js" defer></script>
-  <script src="demo.js?v=studio-16" defer></script>
+  <script src="demo.js?v=studio-17" defer></script>
 </head>
 <body>
 <header>
@@ -97,8 +97,8 @@
     <h2>作品设置</h2>
     <label class="field">目标语言<select id="language"><option value="en">英语</option><option value="zh">中文</option></select></label>
     <label class="field">风格选择<select id="style"><option value="warm">欧美真人风格</option><option value="cool">东南亚真人风格</option></select></label>
-    <label class="field">图片模型<select id="imageModelChoice"><option>未配置图片模型</option></select></label>
-    <label class="field">视频模型<select id="videoModelChoice"><option>未配置视频模型</option></select></label>
+    <div class="field model-field"><span id="imageModelLabel">图片模型</span><button type="button" id="imageModelChoice" class="model-choice" aria-labelledby="imageModelLabel imageModelValue" aria-haspopup="dialog"><span id="imageModelValue">配置图片模型</span></button></div>
+    <div class="field model-field"><span id="videoModelLabel">视频模型</span><button type="button" id="videoModelChoice" class="model-choice" aria-labelledby="videoModelLabel videoModelValue" aria-haspopup="dialog"><span id="videoModelValue">配置视频模型</span></button></div>
     <div class="project-ratios">
       <label class="field">图片比例<select id="imageRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
       <label class="field">视频比例<select id="videoRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>

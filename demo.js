@@ -542,7 +542,10 @@ $('generateAssets').onclick = async () => {
   if(assetBatchRunning)return;
   const ep=currentEpisode(),service=mediaServices.image;
   if(!ep)return;
-  if(!service){ep.assetError='请先配置图片模型。';showAsset();return;}
+  if(!service){
+    promptForImageKey(ep,'请填写图片 API Key，选择可用模型及线路，再点「应用配置」。');
+    return;
+  }
   const ratio=$('imageRatio').value;
   const style=$('style').selectedOptions[0].textContent;
   assetBatchRunning=ep.assetJob=true;
@@ -556,12 +559,19 @@ $('generateAssets').onclick = async () => {
         {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+'，画面比例 '+ratio,ratio};
       pendingPictures.set(asset.id,task);
       if(service.star)await saveProject();
-      generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject));
+      const progress=message=>{
+        if(ep===currentEpisode()&&state.step===1)$('assetStatus').textContent=assetTitle(asset)+' · '+message;
+      };
+      progress('正在请求图片服务…');
+      generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress));
       pendingPictures.delete(asset.id);
       saveProject();
     }
   } catch(error) {
     ep.assetError=error.message;
+    if(ep===currentEpisode()&&state.step===1&&[401,403].includes(error.status)){
+      promptForImageKey(ep,error.message+' 请核对图片 Key 和线路权限。');
+    }
   } finally {
     assetBatchRunning=ep.assetJob=false;
     if(episodeAssets(ep.analysis||ep.source).every(pictureReady))ep.unlocked=2;
@@ -877,6 +887,14 @@ function promptForTextKey(message){
   const panel=$('textPanel');
   panel.querySelector('[role="status"]').textContent=message;
   openModelSettings('text');
+  panel.querySelector('input[name="key"]').focus();
+}
+function promptForImageKey(ep,message){
+  ep.assetError=message;
+  showAsset();
+  openModelSettings('image');
+  const panel=$('imagePanel');
+  panel.querySelector('[role="status"]').textContent=message;
   panel.querySelector('input[name="key"]').focus();
 }
 for(const tab of modelTabs){

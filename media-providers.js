@@ -55,14 +55,21 @@ const mediaProviders = (() => {
       throw Error(error.name === 'TimeoutError' ? '接口响应超时，请先核对供应商任务记录。' :
         '浏览器连接失败，请检查 HTTPS 地址及供应商的跨域访问设置（CORS）。');
     }
-    if (!response.ok) throw Error('供应商返回 HTTP ' + response.status + '，请检查配置或供应商任务记录。');
-    const result = await response.json().catch(() => { throw Error('供应商未返回有效 JSON。'); });
-    if (result.error || (result.code != null && Number(result.code) !== 0)) throw Error('供应商拒绝了请求，请查看供应商控制台。');
+    const result = await response.json().catch(() => null);
+    const detail = result?.error?.message ?? result?.message ?? result?.msg ?? result?.error;
+    const explanation = typeof detail==='string' ? detail.replaceAll(service.key,'[密钥已隐藏]').slice(0,240) : '';
+    const task=(result?.data??result);
+    if (!response.ok || (result?.code != null && Number(result.code) !== 0) || (result?.error&&!task?.status)) {
+      const error=new Error('供应商接口失败'+(!response.ok?'（HTTP '+response.status+'）':'')+(explanation?'：'+explanation:'，请查看供应商控制台。'));
+      error.status=response.status;
+      throw error;
+    }
+    if(!result)throw Error('供应商未返回有效 JSON。');
     return result;
   }
 
   const httpsMedia = value => typeof value === 'string' && /^https:\/\//i.test(value) ? value : '';
-  async function image(service, prompt, ratio, pending, onTask) {
+  async function image(service, prompt, ratio, pending, onTask, onStatus) {
     const path = 'images/generations';
     if (!service.star) {
       const result = await request(service, path, {model:service.model, prompt, size:sizes[ratio]});
@@ -83,12 +90,15 @@ const mediaProviders = (() => {
       if (result.status === 'succeeded') {
         const url = httpsMedia(result.image_urls?.[0]);
         if (url) return url;
-        throw Error('图片任务已完成，但成品链接暂不可用。');
+        throw Error('图片任务 '+pending.id+' 已完成，但成品链接暂不可用。');
       }
       if (['failed','expired','cancelled','canceled'].includes(result.status)) {
         pending.terminal = true;
-        throw Error('图片任务未完成，请核对供应商记录。');
+        const detail=result.error?.message??result.error??result.message;
+        const explanation=typeof detail==='string' ? '：'+detail.replaceAll(service.key,'[密钥已隐藏]').slice(0,240) : '';
+        throw Error('图片任务 '+pending.id+' 未完成'+explanation+'。');
       }
+      onStatus?.('任务 '+pending.id+(result.status==='running'?' 正在生成':' 等待供应商返回结果'));
       await new Promise(resolve => setTimeout(resolve,2500));
     }
     throw Error('图片仍在生成，再次点击生成可继续查询原任务。');

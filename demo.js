@@ -216,7 +216,6 @@ function renderAssetCard(ep,asset,type){
   const placeholder=thumb.querySelector('.asset-image-status');
   const url=generatedPictures.get(asset.id);
   const details=card.querySelector('.asset-edit');
-  details.querySelector('small').textContent=asset.name;
   details.querySelector('strong').textContent=assetTitle(asset);
   const zoom=card.querySelector('[data-card-action="zoom"]');
   const options=card.querySelector('[data-card-action="options"]');

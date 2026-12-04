@@ -26,9 +26,50 @@ function syncEpisodeList(){
     button.classList.toggle('selected',index===state.episode);
     button.setAttribute('aria-pressed',String(index===state.episode));
     button.onclick=()=>showEpisode(index);
-    row.append(button);
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.className='episode-remove';
+    remove.textContent='×';
+    remove.title='删除第 '+(index+1)+' 集';
+    remove.setAttribute('aria-label',remove.title);
+    remove.onclick=()=>confirmEpisodeRemoval(episode);
+    row.append(button,remove);
     return row;
   }));
+}
+function confirmEpisodeRemoval(episode){
+  const index=episodes.indexOf(episode);
+  if(index<0)return;
+  const busy=()=>episode.parsing||episode.assetJob||episode.clips.some(clip=>clip.videoJob);
+  if(busy()){
+    openDemoDialog('删除剧集','<p>本集正在处理，请等当前操作结束后再删除。</p>');
+    return;
+  }
+  const pending=episode.clips.some(clip=>clip.videoTask)||
+    episodeAssets(episode.analysis||episode.source).some(asset=>pendingPictures.has(asset.id));
+  openDemoDialog('删除第 '+(index+1)+' 集','<p>移除本集原片和本集保存的解析、资产及片段资料？</p>'+
+    (pending?'<p class="note">已提交至供应商的任务将继续运行，仍可在供应商后台查询。</p>':'')+
+    '<button type="button" class="danger" id="deleteEpisodeConfirm">确认删除本集</button>');
+  $('deleteEpisodeConfirm').onclick=()=>{
+    const position=episodes.indexOf(episode);
+    if(position<0||busy())return;
+    const active=currentEpisode(),{step,type}=state;
+    episodes.splice(position,1);
+    for(const asset of episodeAssets(episode.analysis||episode.source)){
+      generatedPictures.delete(asset.id);
+      pendingPictures.delete(asset.id);
+    }
+    URL.revokeObjectURL(episode.url);
+    $('demoDialog').close();
+    if(active===episode){
+      showEpisode(Math.max(0,Math.min(position,episodes.length-1)));
+    }else{
+      state.episode=episodes.indexOf(active);
+      state.type=type;
+      syncEpisodeList();
+      showStep(step);
+    }
+  };
 }
 const state = {step:0, episode:0, type:'角色'};
 const generatedPictures = new Map();
@@ -165,7 +206,18 @@ function showEpisode(index) {
   $('emptyProject').hidden=Boolean(ep);
   document.querySelector('#source > .parse-panel').hidden=!ep;
   document.querySelector('.demo-source-frame').hidden=!ep;
-  if(!ep){showStep(0);return}
+  if(!ep){
+    const player=$('sourceUpload');
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    $('episodeCaption').textContent='';
+    $('json').textContent='';
+    $('json').hidden=true;
+    $('jsonToggle').disabled=$('downloadAnalysis').disabled=true;
+    showStep(0);
+    return;
+  }
   const clip=selectedClip(ep);
   $('parse').disabled=ep.parsing;
   $('generateAssets').disabled=ep.assetJob;

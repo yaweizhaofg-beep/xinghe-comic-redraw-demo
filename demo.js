@@ -554,14 +554,19 @@ $('generateAssets').onclick = async () => {
       if(pictureReady(asset))continue;
       const pending=pendingPictures.get(asset.id);
       const task=sameService(pending?.service,service)&&!pending.terminal ? {...pending,service} :
-        {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+'，画面比例 '+ratio,ratio};
+        {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+(ratio==='auto'?'':'，画面比例 '+ratio),ratio};
       pendingPictures.set(asset.id,task);
       if(service.star)await saveProject();
       const progress=message=>{
         if(ep===currentEpisode()&&state.step===1)$('assetStatus').textContent=assetTitle(asset)+' · '+message;
       };
       progress('正在请求图片服务…');
-      generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress));
+      try{
+        generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress));
+      }catch(error){
+        if(!task.id&&(error.code==='IMAGE_RATIO'||[400,404,422].includes(error.status)))pendingPictures.delete(asset.id);
+        throw error;
+      }
       pendingPictures.delete(asset.id);
       saveProject();
     }
@@ -799,7 +804,7 @@ for(const [kind,label,path,defaultModel] of companyServices){
     '<button type="button" data-refresh>刷新模型目录</button>'+
     '<details class="fold"><summary>高级设置</summary><div class="stack">'+
     '<label class="field">手动模型编码<input name="model" value="'+defaultModel+'"></label>'+
-    (isImage?'<label class="field">星核线路 ID<input name="route" type="number" min="1" step="1"></label>':'')+
+    (isImage?'<label class="field">星核线路 ID<input name="route" type="text" placeholder="从模型目录选择，或填写线路编码" spellcheck="false"></label>':'')+
     '</div></details>'+
     '<div class="settings-save"><button type="submit" class="primary">应用配置</button> <button type="button" data-clear hidden>清除配置</button></div>'+
     '</form><p class="note" role="status">当前使用'+label+'服务尚未配置。</p>'+
@@ -869,14 +874,15 @@ for(const [kind,label,path,defaultModel] of companyServices){
     event.preventDefault();
     try{
       const draft=read();
-      const service=mediaProviders.configure(kind,draft);
       const picked=draft.catalog===''?null:rows[Number(draft.catalog)];
       const previous=modelDrafts[kind];
       const matching=picked?.model===draft.model&&(!isImage||String(picked.route??'')===(draft.route??''));
       const sameModel=previous?.base===draft.base&&previous.model===draft.model&&previous.route===draft.route;
+      const supportedRatios=(matching&&picked.supportedRatios)||(sameModel&&previous.supportedRatios)||[];
+      const service=mediaProviders.configure(kind,{...draft,supportedRatios});
       const displayName=matching ? choices.selectedOptions[0].textContent :
         (sameModel&&previous.displayName)||[draft.model,isImage&&service.star&&'线路 '+draft.route].filter(Boolean).join(' · ');
-      modelDrafts[kind]={base:draft.base,model:draft.model,key:draft.key,route:draft.route,displayName};
+      modelDrafts[kind]={base:draft.base,model:draft.model,key:draft.key,route:draft.route,displayName,supportedRatios};
       update(service,displayName);
       saveProject();
     }
@@ -892,7 +898,7 @@ for(const [kind,label,path,defaultModel] of companyServices){
       try{
         const service=mediaProviders.configure(kind,draft);
         const displayName=draft.displayName||draft.model;
-        rows=[{model:draft.model,route:draft.route}];
+        rows=[{model:draft.model,route:draft.route,supportedRatios:draft.supportedRatios}];
         choices.replaceChildren(new Option(displayName,'0'));
         choices.value='0';
         update(service,displayName);

@@ -7,9 +7,9 @@
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
   <link rel="stylesheet" href="demo.css?v=studio-17">
-  <script src="media-providers.js?v=studio-16" defer></script>
+  <script src="media-providers.js?v=studio-19" defer></script>
   <script src="project-store.js" defer></script>
-  <script src="demo.js?v=studio-18" defer></script>
+  <script src="demo.js?v=studio-19" defer></script>
 </head>
 <body>
 <header>
@@ -100,7 +100,7 @@
     <div class="field model-field"><span id="imageModelLabel">图片模型</span><button type="button" id="imageModelChoice" class="model-choice" aria-labelledby="imageModelLabel imageModelValue" aria-haspopup="dialog"><span id="imageModelValue">配置图片模型</span></button></div>
     <div class="field model-field"><span id="videoModelLabel">视频模型</span><button type="button" id="videoModelChoice" class="model-choice" aria-labelledby="videoModelLabel videoModelValue" aria-haspopup="dialog"><span id="videoModelValue">配置视频模型</span></button></div>
     <div class="project-ratios">
-      <label class="field">图片比例<select id="imageRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
+      <label class="field">图片比例<select id="imageRatio"><option value="auto">自动（线路默认）</option><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
       <label class="field">视频比例<select id="videoRatio"><option value="16:9">16:9 横版</option><option value="9:16">9:16 竖版</option><option value="1:1">1:1 方形</option></select></label>
     </div>
   </aside>

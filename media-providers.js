@@ -24,7 +24,7 @@ const mediaProviders = (() => {
       if (!endpoint.pathname.endsWith('/chat/completions')) endpoint.pathname += '/chat/completions';
       return {...service,endpoint,model};
     }
-    return {...service,model,route};
+    return {...service,model,route,supportedRatios:draft.supportedRatios};
   }
 
   async function catalog(kind,draft) {
@@ -37,7 +37,8 @@ const mediaProviders = (() => {
       model:row.model_key||row.id,
       name:row.name,
       route:row.route_id,
-      line:row.route_name
+      line:row.route_name,
+      supportedRatios:Array.isArray(row.supported_aspect_ratios)?row.supported_aspect_ratios:[]
     })).filter(row=>typeof row.model==='string'&&row.model);
   }
 
@@ -72,14 +73,20 @@ const mediaProviders = (() => {
   async function image(service, prompt, ratio, pending, onTask, onStatus) {
     const path = 'images/generations';
     if (!service.star) {
-      const result = await request(service, path, {model:service.model, prompt, size:sizes[ratio]});
+      const result = await request(service, path, {model:service.model, prompt, ...(sizes[ratio]?{size:sizes[ratio]}:{})});
       const first = result.data?.[0];
       const url = httpsMedia(first?.url) || (first?.b64_json ? 'data:image/png;base64,'+first.b64_json : '');
       if (!url) throw Error('接口没有返回可用的图片。');
       return url;
     }
     if (!pending.id) {
-      const result = await request(service,path,{model_key:service.model, route_id:Number(service.route), prompt, aspect_ratio:ratio},pending.order);
+      if(ratio!=='auto'&&service.supportedRatios?.length&&!service.supportedRatios.includes(ratio)){
+        const error=new Error('所选图片线路不支持 '+ratio+'。请在作品设置中选择自动比例或该线路支持的比例：'+service.supportedRatios.join('、')+'。');
+        error.code='IMAGE_RATIO';
+        throw error;
+      }
+      const result = await request(service,path,{model_key:service.model, route_id:service.route, prompt,
+        ...(ratio==='auto'?{}:{aspect_ratio:ratio})},pending.order);
       pending.id = (result.data ?? result).task_id;
       if (!pending.id) throw Error('星核未返回图片任务编号。');
       await onTask?.();

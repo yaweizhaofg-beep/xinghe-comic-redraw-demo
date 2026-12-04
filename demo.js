@@ -43,6 +43,7 @@ let textService = null;
 const viewNames = ['source', 'assets', 'editor'];
 const projectFields=['projectName','language','style','imageRatio','videoRatio'];
 const modelDrafts={};
+const restoreModelSettings={};
 let storageReady=false;
 let saveQueue=Promise.resolve();
 let saveRevision=0;
@@ -99,14 +100,7 @@ async function restoreProject(){
     }
     for(const id of projectFields)if(saved.fields?.[id]!=null)$(id).value=saved.fields[id];
     for(const [kind,draft] of Object.entries(saved.modelDrafts||{})){
-      const form=$(kind+'Panel')?.querySelector('form');
-      if(!form)continue;
-      for(const field of ['base','model','route'])if(form.elements[field]&&draft[field]!=null)form.elements[field].value=draft[field];
-      modelDrafts[kind]=draft;
-      if(draft.model){
-        if(kind!=='text')$(kind+'ModelValue').textContent=draft.model+' · 填写 Key';
-        $(kind+'Panel').querySelector('[role="status"]').textContent='已恢复 '+draft.model+'，填写 API Key 后即可应用。';
-      }
+      if(Object.hasOwn(restoreModelSettings,kind))restoreModelSettings[kind](draft);
     }
     for(const [id,url] of saved.images||[])generatedPictures.set(id,url);
     for(const [id,task] of saved.pendingImages||[])pendingPictures.set(id,task);
@@ -809,7 +803,7 @@ for(const [kind,label,path,defaultModel] of companyServices){
     '</div></details>'+
     '<div class="settings-save"><button type="submit" class="primary">应用配置</button> <button type="button" data-clear hidden>清除配置</button></div>'+
     '</form><p class="note" role="status">当前使用'+label+'服务尚未配置。</p>'+
-    '<p class="note">密钥仅保留在当前页面，刷新后清除。接口须允许网页跨域访问，真实调用由供应商计费。</p>';
+    '<p class="note">应用后，密钥和模型设置会保存在当前浏览器。点击「清除配置」可移除。真实调用由供应商计费。</p>';
   const form=panel.querySelector('form'), status=panel.querySelector('[role="status"]');
   const clear=panel.querySelector('[data-clear]'), refresh=panel.querySelector('[data-refresh]');
   const choices=form.elements.catalog;
@@ -852,7 +846,7 @@ for(const [kind,label,path,defaultModel] of companyServices){
     }catch(error){status.textContent=error.message;}
     finally{refresh.disabled=false;}
   };
-  const update=service=>{
+  const update=(service,displayName=service?.model)=>{
     if(kind==='text')setTextService(service);
     else mediaServices[kind]=service;
     if(!service){
@@ -860,10 +854,13 @@ for(const [kind,label,path,defaultModel] of companyServices){
       resetCatalog();
     }
     clear.hidden=!service;
-    status.textContent=service?'密钥已应用 · '+service.model+' · '+new URL(service.endpoint).hostname:'当前使用'+label+'服务尚未配置。';
-    if(kind!=='text')$(kind+'ModelValue').textContent=service?.model||'配置'+label+'模型';
+    status.textContent=service?'密钥已应用 · '+displayName+' · '+new URL(service.endpoint).hostname:label+'服务尚未配置。';
+    if(kind!=='text'){
+      $(kind+'ModelValue').textContent=displayName||'配置'+label+'模型';
+      $(kind+'ModelChoice').title=displayName||'';
+    }
     if(kind==='video'){
-      $('activeVideoModel').textContent=service?.model||'未配置视频模型';
+      $('activeVideoModel').textContent=displayName||'未配置视频模型';
       $('videoCost').textContent=service?'调用由供应商计费':'请先配置视频模型';
       renderVideoReferences();
     }else if(kind==='image'&&state.step===1){currentEpisode().assetError='';showAsset();}
@@ -872,13 +869,40 @@ for(const [kind,label,path,defaultModel] of companyServices){
     event.preventDefault();
     try{
       const draft=read();
-      update(mediaProviders.configure(kind,draft));
-      modelDrafts[kind]={base:draft.base,model:draft.model,route:draft.route};
+      const service=mediaProviders.configure(kind,draft);
+      const picked=draft.catalog===''?null:rows[Number(draft.catalog)];
+      const previous=modelDrafts[kind];
+      const matching=picked?.model===draft.model&&(!isImage||String(picked.route??'')===(draft.route??''));
+      const sameModel=previous?.base===draft.base&&previous.model===draft.model&&previous.route===draft.route;
+      const displayName=matching ? choices.selectedOptions[0].textContent :
+        (sameModel&&previous.displayName)||[draft.model,isImage&&service.star&&'线路 '+draft.route].filter(Boolean).join(' · ');
+      modelDrafts[kind]={base:draft.base,model:draft.model,key:draft.key,route:draft.route,displayName};
+      update(service,displayName);
       saveProject();
     }
     catch(error){status.textContent=error.message==='Invalid URL'?'请输入有效的 HTTPS 基础地址。':error.message;}
   };
   clear.onclick=()=>{update(null);delete modelDrafts[kind];saveProject();};
+  restoreModelSettings[kind]=draft=>{
+    for(const field of ['base','model','route','key']){
+      if(form.elements[field]&&typeof draft[field]==='string')form.elements[field].value=draft[field];
+    }
+    modelDrafts[kind]=draft;
+    if(draft.key){
+      try{
+        const service=mediaProviders.configure(kind,draft);
+        const displayName=draft.displayName||draft.model;
+        rows=[{model:draft.model,route:draft.route}];
+        choices.replaceChildren(new Option(displayName,'0'));
+        choices.value='0';
+        update(service,displayName);
+        return;
+      }catch(error){status.textContent='已恢复配置，请检查：'+error.message;clear.hidden=false;}
+    }else if(draft.model){
+      status.textContent='已恢复 '+draft.model+'，首次使用新版请填写 API Key 后应用。';
+    }
+    if(kind!=='text'&&draft.model)$(kind+'ModelValue').textContent=draft.model+' · 核对配置';
+  };
 }
 const modelTabs=document.querySelectorAll('[data-model-tab]');
 function selectModelTab(kind){

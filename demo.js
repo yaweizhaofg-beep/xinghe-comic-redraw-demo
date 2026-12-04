@@ -228,10 +228,10 @@ function showEpisode(index) {
   if(player.getAttribute('src')!==ep.url)player.src=ep.url;
   $('json').hidden=true;
   $('jsonToggle').disabled=$('downloadAnalysis').disabled=!ep.analysis;
-  $('parseBadge').textContent=ep.analysis?'✓ 已生成 JSON 资产':'等待解析';
+  $('parseBadge').textContent=ep.parsing?'正在解析':ep.parseError?'解析失败':ep.analysis?'✓ 已生成 JSON 资产':'等待解析';
   $('json').textContent=ep.analysis?JSON.stringify(ep.analysis,null,2):'';
-  $('parseStatus').textContent=ep.parsing?'正在解析…':ep.analysis?'已生成本集解析 JSON。':
-    '已载入《'+ep.source.title+'》。'+(!textService?'请配置支持视频和音频输入的文本模型。':'点击「解析原片」查看镜头与资产。');
+  $('parseStatus').textContent=ep.parsing?'正在解析…':ep.parseError|| (ep.analysis?'已生成本集解析 JSON。':
+    '已载入《'+ep.source.title+'》。'+(!textService?'请配置支持视频和音频输入的文本模型。':'点击「解析原片」查看镜头与资产。'));
   $('episodeCaption').textContent='第 '+(index+1)+' 集 · '+ep.source.title+' · '+ep.duration.toFixed(1)+' 秒';
   showStep(0);
 }
@@ -467,6 +467,9 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
       : '浏览器无法连接文本接口。请检查地址、网络，以及服务商是否允许网页跨域访问。');
   }
   if (!response.ok) {
+    if(response.status===402){
+      throw Error('文本服务拒绝本次计费（HTTP 402）。请到文本供应商后台检查余额、可用额度和线路计费状态，处理后重新解析。');
+    }
     if (response.status === 401 || response.status === 403) {
       const error = new Error(response.status === 401
         ? '文本服务拒绝了当前 API Key，请更新密钥后重新应用配置。'
@@ -560,7 +563,9 @@ $('parse').onclick = async () => {
     return;
   }
   ep.parsing=true;
+  ep.parseError='';
   $('parse').disabled = true;
+  $('parseBadge').textContent='正在解析';
   $('parseStatus').textContent = '正在解析原片画面与声音…';
   try {
     const result=await analyzeFilm(service,ep.source.title,ep.file,ep.duration);
@@ -578,9 +583,13 @@ $('parse').onclick = async () => {
       showStep(1);
     }else showStep(state.step);
   } catch (error) {
-    if(service===textService&&ep===currentEpisode()){
-      if(error.code==='TEXT_AUTH')promptForTextKey(error.message);
-      else $('parseStatus').textContent=error.message;
+    if(service===textService){
+      ep.parseError=error.message;
+      if(ep===currentEpisode()){
+        $('parseBadge').textContent='解析失败';
+        if(error.code==='TEXT_AUTH')promptForTextKey(error.message);
+        else $('parseStatus').textContent=error.message;
+      }
     }
   } finally {
     ep.parsing=false;

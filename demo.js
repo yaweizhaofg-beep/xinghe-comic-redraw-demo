@@ -764,8 +764,8 @@ function assetMentionPattern(names,explicit=false){
 function mapPromptMentions(prompt,pattern,replace){
   if(!pattern)return prompt;
   return prompt.split('\n').map(line=>{
-    const dialogue=line.indexOf(' · ');
-    const end=line.startsWith('对白：')&&dialogue>=0?dialogue:line.length;
+    const dialogue=line.startsWith('对白：')?line.indexOf(' · '):line.indexOf('对白：');
+    const end=dialogue>=0?dialogue:line.length;
     return line.slice(0,end).replace(pattern,replace)+line.slice(end);
   }).join('\n');
 }
@@ -784,23 +784,68 @@ function canonicalCharacterMentions(prompt,characters){
   for(const [name,mention] of canonical)aliases.set(name,mention);
   return mapPromptMentions(prompt,assetMentionPattern([...aliases.keys()]),(_,name)=>aliases.get(name));
 }
+const promptStart='_::~OUTPUT_START::~_';
+const promptField='_::~FIELD::~_';
+const promptEnd='_::~OUTPUT_END::~_';
+const cleanFrame='无任何文字，无字幕，无标题文字，无角色名字文字，无水印，无背景音乐，无配乐，纯净画面';
+const audioDirection='混音：所有对白（含OS/VO）最低音量3（清晰），强调时用音量4。低语或虚弱用气息、语速和尾音表现，保持吐字清晰。环境音用音量1至3，始终低于对白。同一角色声线保持一致。';
+
+function formatVideoPrompt(body,duration){
+  if(body.trimStart().startsWith(promptStart)&&body.includes(promptField)&&body.trimEnd().endsWith(promptEnd)){
+    return body.includes(audioDirection)?body:body.replace(promptField,promptField+'\n'+audioDirection);
+  }
+  return [promptStart,'无',promptField,audioDirection,body,cleanFrame,
+    '以下为无效文字，请勿参考','⏱ 校验：总'+duration+'s ｜ 镜头数：'+(body.match(/^镜头\s*\d+/gm)||[]).length,promptEnd].join('\n');
+}
+function storyboardPrompt(analysis,clip,duration){
+  const within=item=>item.start<clip.end&&item.end>clip.start;
+  const shots=analysis.shots.filter(within);
+  if(!shots.length)shots.push({start:clip.start,end:clip.end,action:'保留原片画面与动作。'});
+  const cuesByShot=shots.map(()=>[]);
+  const overlap=(a,b)=>Math.max(0,Math.min(a.end,b.end,clip.end)-Math.max(a.start,b.start,clip.start));
+  for(const cue of analysis.audio_cues.filter(within)){
+    const shot=shots.reduce((best,item,index)=>overlap(cue,item)>overlap(cue,shots[best])?index:best,0);
+    cuesByShot[shot].push(cue);
+  }
+  const assetNames=items=>items.map(asset=>'@'+assetTitle(asset)).join('，')||'无';
+  const scene=assetNames(analysis.scenes||[]);
+  const english=$('language').value==='en';
+  const headers=[
+    '场景：'+scene,
+    '时间段：按原片',
+    '光线锚定：沿用原片光源方向与色温',
+    '站位锚定：沿用原片起始站位及动作关系',
+    '出场角色：'+assetNames(analysis.characters),
+    '物品：'+assetNames(analysis.objects||[]),
+    '风格：'+$('style').selectedOptions[0].textContent+' · 画面比例 '+$('videoRatio').value,
+    '时长：'+duration+'s'
+  ];
+  const blocks=shots.map((shot,index)=>{
+    const cues=cuesByShot[index];
+    const dialogue=cues.flatMap(cue=>{
+      const words=english?cue.english:cue.text;
+      if(!words)return [];
+      const seconds=Math.max(.1,Math.min(cue.end,clip.end)-Math.max(cue.start,clip.start));
+      const count=english?words.trim().split(/\s+/u).length:(words.match(/[\p{L}\p{N}]/gu)||[]).length;
+      const rate=Math.max(.1,Number((count/seconds).toFixed(1)))+(english?'词/秒':'字/秒');
+      const role=cue.speaker||'原片说话人';
+      return ['【配音指令：'+role+'｜沿用角色固定声线｜状态与语气：依原片，吐字清晰｜音量3（清晰）/语速'+rate+'。对白：'+words+'】'];
+    });
+    const sounds=[...new Set(cues.map(cue=>cue.sound).filter(Boolean))];
+    const seconds=Number((Math.min(clip.end,shot.end)-Math.max(clip.start,shot.start)).toFixed(2));
+    return ['镜头'+(index+1)+'：【按原片景别·机位·构图】'+seconds+'s，'+shot.action,
+      '【配音指令：环境音｜自然环境音｜音效特点：'+(sounds.join('、')||'保留原片同期环境声')+'，音量'+(dialogue.length?2:3)+'】',
+      ...dialogue].join('\n');
+  });
+  return headers.join('\n')+'\n\n'+blocks.join('\n\n');
+}
 function updatePrompt() {
   const ep=currentEpisode();
   const clip=selectedClip(ep);
   const analysis=ep.analysis||ep.source;
-  const style=$('style').selectedOptions[0].textContent;
-  const within=item=>item.start<clip.end&&item.end>clip.start;
-  $('prompt').value=clip.prompt??[
-    '风格：'+style+' · 画面比例 '+$('videoRatio').value,
-    '以片段起点为 0 秒，保持角色、场景与动作连续。',
-    ...analysis.shots.filter(within).map((shot,index)=>
-      '镜头 '+(index+1)+'（'+Math.max(0,shot.start-clip.start)+'–'+(Math.min(clip.end,shot.end)-clip.start)+' 秒）：'+shot.action),
-    ...analysis.audio_cues.filter(within).map(cue=>{
-      const line=$('language').value==='en'?cue.english:cue.text;
-      return [line&&'对白：'+cue.speaker+' · '+line,cue.sound&&'声音：'+cue.sound].filter(Boolean).join('；');
-    }).filter(Boolean)
-  ].join('\n');
-  $('prompt').value=canonicalCharacterMentions($('prompt').value,analysis.characters);
+  const duration=Math.max(4,Math.ceil(clip.end-clip.start));
+  const body=clip.prompt??storyboardPrompt(analysis,clip,duration);
+  $('prompt').value=canonicalCharacterMentions(formatVideoPrompt(body,duration),analysis.characters);
   highlightPrompt();
 }
 function highlightPrompt(){
@@ -1336,7 +1381,7 @@ function bindVideoReferences(prompt,urls){
     (_,name)=>name+'（'+explicitAssets.get(name)+'）');
   const bindings=references.map(({label,assets})=>label+'对应'+assets.map(({type,asset})=>
     type+'「'+[...new Set([asset.name,assetTitle(asset)])].join(' / ')+'」').join('、'));
-  return '参考素材对应关系：'+bindings.join('；')+'。每个角色的身份、脸型、肤色、发色、发型和服装以对应图片为准，跨镜头保持一致。\n'+prompt;
+  return prompt.replace(promptField,promptField+'\n参考素材对应关系：'+bindings.join('；')+'。每个角色的身份、脸型、肤色、发色、发型和服装以对应图片为准，跨镜头保持一致。');
 }
 async function generateDemoVideo(){
   const prompt=$('prompt').value.trim();
@@ -1365,7 +1410,8 @@ async function generateDemoVideo(){
   };
   update('正在提交视频任务…');
   try {
-    const normalizedPrompt=canonicalCharacterMentions(prompt,(episode.analysis||episode.source).characters);
+    const duration=Math.max(4,Math.ceil(ep.end-ep.start));
+    const normalizedPrompt=canonicalCharacterMentions(formatVideoPrompt(prompt,duration),(episode.analysis||episode.source).characters);
     let firstFrame,referenceVideo=link,videoPrompt=normalizedPrompt;
     if(previous){
       if(mode==='video'){
@@ -1376,7 +1422,7 @@ async function generateDemoVideo(){
           const result=await mediaProviders.queryVideo(service,task.id).catch(()=>null);
           referenceVideo=result?.url||referenceVideo;
         }
-        videoPrompt='视频1是上一段已完成的成片。参考结尾的动作、站位和镜头衔接，只生成以下新片段。角色外观优先使用各自对应的参考图片。\n'+normalizedPrompt;
+        videoPrompt=normalizedPrompt.replace(promptField,promptField+'\n视频1是上一段已完成的成片。参考结尾的动作、站位和镜头衔接，只生成以下新片段。角色外观优先使用各自对应的参考图片。');
       }else{
         update('正在提取'+previous.label+'的尾帧…');
         firstFrame=await preparePreviousFrame(previous,service,update);
@@ -1388,7 +1434,7 @@ async function generateDemoVideo(){
     }
     if(refs.length)videoPrompt=bindVideoReferences(videoPrompt,refs);
     if(!previous)ep.referenceVideoUrl=link;
-    const id=await mediaProviders.submitVideo(service,videoPrompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),referenceVideo,firstFrame);
+    const id=await mediaProviders.submitVideo(service,videoPrompt,$('videoRatio').value,refs,duration,referenceVideo,firstFrame);
     ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};
     if(submit.isConnected)$('demoDialog').close();
     update('已提交任务 '+id+'，点击「刷新任务」查询结果。');

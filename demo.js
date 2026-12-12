@@ -449,7 +449,7 @@ function filmParts(){
   let previous=null;
   return episodes.flatMap((ep,i)=>ep.clips.map((clip,j)=>{
     const label='第 '+(i+1)+' 集 · 片段 '+(j+1);
-    const ready=Boolean(clip.videoUrl)&&(!previous||(previous.ready&&clip.linkedFrom===previous.url));
+    const ready=Boolean(clip.videoUrl)&&(!previous||!clip.linkedFrom||(previous.ready&&clip.linkedFrom===previous.url));
     const part={label,url:clip.videoUrl||'',ready,clip};
     previous=part;
     return part;
@@ -813,9 +813,35 @@ function referenceDialog(confirm){
   const active=currentEpisode();
   const previous=active&&ordered[ordered.findIndex(part=>part.clip===selectedClip(active))-1];
   if(confirm&&previous){
-    openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label)+(previous.ready?'的转绘尾帧将作为本段首帧。':'尚未就绪，请先完成该段并刷新任务。')+'</p><button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');
-    $('confirmDemoVideo').disabled=!previous.ready;
+    const source=previous.clip;
+    const waiting=Boolean(source.videoTask);
+    const canContinue=previous.ready&&!waiting&&!source.videoJob;
+    const message=waiting?'正在等待视频任务 '+source.videoTask.id+' 的结果。':
+      source.videoJob?'正在处理，请稍后再试。':previous.ready?'的转绘尾帧将作为本段首帧。':
+      previous.url?'的上游成片已更换，请先更新接续片段。':'尚无转绘视频，请先完成该片段。';
+    openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label+' '+message)+'</p>'+
+      (waiting?'<button id="queryPreviousVideo">查询上一段任务</button>':'')+
+      '<button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');
+    $('confirmDemoVideo').disabled=!canContinue;
     $('confirmDemoVideo').onclick=generateDemoVideo;
+    if(waiting){
+      const button=$('queryPreviousVideo');
+      const check=async()=>{
+        button.disabled=true;
+        $('demoReferenceStatus').textContent='正在查询已提交的任务…';
+        await refreshClipTask(source);
+        if(!button.isConnected||!$('demoDialog').open)return;
+        if(!source.videoTask){
+          referenceDialog(true);
+          if(!source.videoUrl)$('demoReferenceStatus').textContent=source.videoMessage;
+          return;
+        }
+        $('demoReferenceStatus').textContent=source.videoMessage;
+        button.disabled=false;
+      };
+      button.onclick=check;
+      if(!source.videoJob&&sameService(source.videoTask.service,mediaServices.video))check();
+    }
     return;
   }
   if(!active)return;
@@ -1136,7 +1162,7 @@ async function generateDemoVideo(){
   if(ep.videoJob||ep.videoTask)return;
   const ordered=filmParts();
   const previous=ordered[ordered.findIndex(part=>part.clip===ep)-1];
-  if(previous&&!previous.ready){$('demoReferenceStatus').textContent='请先完成上一段转绘。';return;}
+  if(previous&&(!previous.ready||previous.clip.videoTask||previous.clip.videoJob)){$('demoReferenceStatus').textContent='请先完成上一段转绘。';return;}
   const refs=selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
   ep.videoJob=true;
   $('generateVideo').disabled=true;
@@ -1153,7 +1179,7 @@ async function generateDemoVideo(){
       firstFrame=await firstFrameFor(service,previous.url);
       const fresh=filmParts();
       const before=fresh[fresh.findIndex(part=>part.clip===ep)-1];
-      if(!before?.ready||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
+      if(!before?.ready||before.clip.videoTask||before.clip.videoJob||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
       update('正在提交首帧接续任务…');
     }
     ep.referenceVideoUrl=link;
@@ -1490,8 +1516,10 @@ $('jsonToggle').onclick=()=>{
   $('jsonToggle').textContent=$('json').hidden?'查看 JSON 结构':'收起 JSON 结构';
 };
 $('projectName').oninput=()=>{$('title').textContent=$('projectName').value.trim()||'未命名作品';saveProject();};
-$('refreshDemo').onclick=async()=>{
-  const ep=selectedClip(currentEpisode()),task=ep.videoTask;
+$('refreshDemo').onclick=()=>refreshClipTask(selectedClip(currentEpisode()));
+async function refreshClipTask(ep){
+  if(ep.videoJob)return;
+  const task=ep.videoTask;
   if(!task) {
     $('videoStatus').textContent=ep.videoUrl?'视频已生成。':'暂无已完成任务。';
     return;
@@ -1503,7 +1531,7 @@ $('refreshDemo').onclick=async()=>{
     return;
   }
   ep.videoJob=true;
-  previewVideo();
+  if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
   try {
     const result=await mediaProviders.queryVideo(service,task.id);
     ep.videoMessage='任务 '+task.id+' 尚未完成，可以稍后刷新。';
@@ -1516,9 +1544,9 @@ $('refreshDemo').onclick=async()=>{
   finally {
     ep.videoJob=false;syncEpisodeList();if(state.step===3)renderFilm();
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
-    saveProject();
+    await saveProject();
   }
-};
+}
 $('downloadAnalysis').onclick=()=>{
   const analysis=currentEpisode()?.analysis;
   if(!analysis)return;

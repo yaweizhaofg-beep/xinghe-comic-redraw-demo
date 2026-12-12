@@ -29,3 +29,8 @@
 .library-preview img { width:100%; height:100%; object-fit:contain; min-height:0; }
 .library-card small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #libBack { margin:0 0 12px; }
+
+button[aria-busy="true"]::before,.episode-working::after { content:""; display:inline-block; width:.8em; height:.8em; margin:0 .4em; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; vertical-align:middle; animation:task-turn .8s linear infinite; }
+@keyframes task-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { button[aria-busy="true"]::before,.episode-working::after { animation:none; } }
+.asset-task-status { display:block; padding:4px 12px 10px; overflow-wrap:anywhere; }

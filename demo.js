@@ -752,14 +752,28 @@ function confirmAssetRemoval(ep,asset,type){
   };
 }
 
+function assetMentionPattern(names,explicit=false){
+  const tokens=[...new Set(names.filter(name=>typeof name==='string'&&name.trim().length>=2))]
+    .sort((a,b)=>b.length-a.length)
+    .map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  if(!tokens.length)return null;
+  return new RegExp((explicit?'@':'@?')+'('+tokens.join('|')+')','gu');
+}
+function mapPromptMentions(prompt,pattern,replace){
+  if(!pattern)return prompt;
+  return prompt.split('\n').map(line=>{
+    const dialogue=line.indexOf(' · ');
+    const end=line.startsWith('对白：')&&dialogue>=0?dialogue:line.length;
+    return line.slice(0,end).replace(pattern,replace)+line.slice(end);
+  }).join('\n');
+}
 function updatePrompt() {
   const ep=currentEpisode();
   const clip=selectedClip(ep);
-  if(clip.prompt!==null){$('prompt').value=clip.prompt;highlightPrompt();return}
   const analysis=ep.analysis||ep.source;
   const style=$('style').selectedOptions[0].textContent;
   const within=item=>item.start<clip.end&&item.end>clip.start;
-  $('prompt').value=[
+  $('prompt').value=clip.prompt??[
     '风格：'+style+' · 画面比例 '+$('videoRatio').value,
     '以片段起点为 0 秒，保持角色、场景与动作连续。',
     ...analysis.shots.filter(within).map((shot,index)=>
@@ -769,11 +783,26 @@ function updatePrompt() {
       return [line&&'对白：'+cue.speaker+' · '+line,cue.sound&&'声音：'+cue.sound].filter(Boolean).join('；');
     }).filter(Boolean)
   ].join('\n');
+  const names=analysis.characters.flatMap(asset=>[asset.name,asset.englishName,...(asset.aliases||[])]);
+  const pattern=assetMentionPattern(names);
+  $('prompt').value=mapPromptMentions($('prompt').value,pattern,(_,name)=>'@'+name);
   highlightPrompt();
 }
 function highlightPrompt(){
-  $('roleMirror').innerHTML=$('prompt').value.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[char])
-    .replace(/@[\p{L}\p{N}_-]+/gu,'<mark>$&</mark>')+'\n';
+  const prompt=$('prompt'),mirror=$('roleMirror');
+  const names=referenceOptions().flatMap(({asset})=>[asset.name,asset.englishName,...(asset.aliases||[])]);
+  const pattern=assetMentionPattern(names,true);
+  const content=document.createDocumentFragment();
+  let end=0;
+  for(const match of pattern?prompt.value.matchAll(pattern):[]){
+    content.append(prompt.value.slice(end,match.index));
+    const mark=document.createElement('mark');
+    mark.textContent=match[0];content.append(mark);
+    end=match.index+match[0].length;
+  }
+  content.append(prompt.value.slice(end)+'\n');
+  mirror.replaceChildren(content);
+  mirror.scrollTop=prompt.scrollTop;
 }
 function renderVideoReferences(){
   const container=$('videoReferences');
@@ -797,7 +826,15 @@ function renderVideoReferences(){
       image.src=url;
       tile.append(image);
     }
-    tile.append(name,detail);
+    const mention=document.createElement('button');
+    mention.type='button';mention.textContent='@';mention.title='插入 '+assetTitle(asset);
+    mention.setAttribute('aria-label',mention.title);
+    mention.onclick=()=>{
+      const prompt=$('prompt');
+      prompt.setRangeText('@'+assetTitle(asset)+' ',prompt.selectionStart,prompt.selectionEnd,'end');
+      prompt.focus();prompt.oninput();
+    };
+    tile.append(name,detail,mention);
     container.append(tile);
   }
 }
@@ -1272,16 +1309,16 @@ function bindVideoReferences(prompt,urls){
     }
   }
   for(const name of ambiguousNames)roleLabels.delete(name);
-  const names=[...roleLabels.keys()].sort((a,b)=>b.length-a.length);
-  if(names.length){
-    const escaped=names.map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-    const pattern=new RegExp(escaped.join('|'),'gu');
-    prompt=prompt.split('\n').map(line=>{
-      const dialogue=line.indexOf(' · ');
-      const end=line.startsWith('对白：')&&dialogue>=0?dialogue:line.length;
-      return line.slice(0,end).replace(pattern,name=>name+'（'+roleLabels.get(name)+'）')+line.slice(end);
-    }).join('\n');
+  prompt=mapPromptMentions(prompt,assetMentionPattern([...roleLabels.keys()]),
+    (_,name)=>name+'（'+roleLabels.get(name)+'）');
+  const explicitAssets=new Map();
+  for(const {label,assets} of references){
+    for(const {asset,type} of assets){
+      if(type!=='角色')explicitAssets.set(assetTitle(asset),label);
+    }
   }
+  prompt=mapPromptMentions(prompt,assetMentionPattern([...explicitAssets.keys()],true),
+    (_,name)=>name+'（'+explicitAssets.get(name)+'）');
   const bindings=references.map(({label,assets})=>label+'对应'+assets.map(({type,asset})=>
     type+'「'+[...new Set([asset.name,assetTitle(asset)])].join(' / ')+'」').join('、'));
   return '参考素材对应关系：'+bindings.join('；')+'。每个角色的身份、脸型、肤色、发色、发型和服装以对应图片为准，跨镜头保持一致。\n'+prompt;

@@ -34,9 +34,9 @@ article.asset{position:relative}
 .asset-tools .asset-icon:hover,.asset-tools .asset-icon:focus-visible{border-color:var(--hot);color:var(--hot)}
 
 .role-editor{position:relative;display:block;background:#22232c;border-radius:6px}
-.role-editor #rolePrompt,.role-editor #roleMirror{box-sizing:border-box;width:100%;margin:0;padding:9px;border:1px solid transparent;font:inherit;line-height:1.65;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;scrollbar-gutter:stable}
+.role-editor #rolePrompt,.role-editor #prompt,.role-editor #roleMirror{box-sizing:border-box;width:100%;margin:0;padding:9px;border:1px solid transparent;font:inherit;line-height:1.65;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;scrollbar-gutter:stable}
 .role-editor #roleMirror{position:absolute;inset:0;overflow:hidden;color:transparent;pointer-events:none}
-.role-editor #rolePrompt{display:block;position:relative;background:transparent;border-color:#373844;color:#f3f1eb}
+.role-editor #rolePrompt,.role-editor #prompt{display:block;position:relative;background:transparent;border-color:#373844;color:#f3f1eb}
 .role-editor mark,.json-preview mark{background:#316c65;color:inherit;border-radius:3px}
 
 /* Director studio brand palette and typography */
@@ -533,7 +533,7 @@ button.danger { color: #e4a798; }
 #work .inspector, .tool-dock { background: var(--panel); }
 .settings-tabs, .ref-tile, .ref-add, .json-preview { background: var(--raised); }
 .role-editor #rolePrompt, .role-editor #prompt { background: transparent; border-color: var(--control-edge); }
-.role-editor mark { background: #6a4b33; color: #ffe5c8; }
+.role-editor mark { background: #316c65; color: transparent; }
 
 .frame {
   border-radius: 8px;

@@ -95,10 +95,33 @@ function identityKeys(asset){
   return [asset.name,asset.englishName,...(Array.isArray(asset.aliases)?asset.aliases:[])].filter(Boolean)
     .map(name=>name.normalize('NFKC').trim().toLowerCase());
 }
+// Only collapse bare book titles and their generic physical-book suffixes.
+function bookTitleKey(asset,type){
+  if(type!=='道具'||asset.standalone)return '';
+  const name=(asset.name||'').normalize('NFKC').trim();
+  return name.match(/^《([^《》]+)》\s*(?:实体书|书籍|图书|纸质书)?$/u)?.[1].trim()||'';
+}
+function libraryGroups(type){
+  const books=new Map(),groups=[];
+  for(const row of assetLibrary.values()){
+    if(row.type!==type)continue;
+    const key=bookTitleKey(row,type);
+    if(key&&books.has(key)){books.get(key).push(row);continue;}
+    const group=[row];
+    groups.push(group);
+    if(key)books.set(key,group);
+  }
+  return groups;
+}
 function reusableAsset(asset,type){
   const entries=[...assetLibrary.values()].filter(row=>row.type===type&&row.url&&!row.standalone);
   const explicit=entries.find(row=>row.id===asset.libraryId);
   if(explicit)return explicit;
+  const title=bookTitleKey(asset,type);
+  if(title){
+    const book=entries.find(row=>bookTitleKey(row,type)===title);
+    if(book)return book;
+  }
   const keys=identityKeys(asset);
   const generic=/^(?:我|他|她|你|爸|妈|青年|男子|女子|少年|女孩|男孩|young man|man|woman|girl|boy|房间|室内|卧室)$/i;
   const matches=entries.filter(row=>identityKeys(row).some(name=>keys.includes(name)&&(!generic.test(name)||asset.description===row.description)));
@@ -123,7 +146,7 @@ function syncLibraryImages(){
   }
 }
 function storeAssetImage(asset,type,url){
-  const previous=assetLibrary.get(asset.libraryId);
+  const previous=assetLibrary.get(asset.libraryId)||(bookTitleKey(asset,type)&&reusableAsset(asset,type));
   const row={...asset,id:previous?.type===type?previous.id:asset.id,type,url};
   assetLibrary.set(row.id,row);
   useLibraryImage(asset,row);
@@ -143,8 +166,9 @@ function showAssetLibrary(type){
     const list=$('libraryRows');
     list.replaceChildren();
     const term=search.value.trim().toLowerCase();
-    for(const row of assetLibrary.values()){
-      if(row.type!==type||![...identityKeys(row),row.description||''].join(' ').toLowerCase().includes(term))continue;
+    for(const versions of libraryGroups(type)){
+      if(!versions.some(item=>[...identityKeys(item),item.description||''].join(' ').toLowerCase().includes(term)))continue;
+      const row=versions.find(item=>item.url)||versions[0];
       const button=document.createElement('button');
       button.className='library-card';
       const preview=document.createElement('span');
@@ -176,6 +200,19 @@ function editLibraryAsset(row){
   if(row.url){
     const image=document.createElement('img');
     image.className='asset-image-preview';image.src=row.url;form.prepend(image);
+  }
+  const titleKey=bookTitleKey(row,row.type);
+  if(titleKey){
+    const versions=[...assetLibrary.values()].filter(item=>bookTitleKey(item,row.type)===titleKey);
+    if(versions.length>1){
+      const label=document.createElement('label');
+      label.textContent='已有版本';
+      const select=document.createElement('select');
+      for(const [index,item] of versions.entries())select.add(new Option((index+1)+' · '+item.name,item.id,false,item.id===row.id));
+      select.onchange=()=>editLibraryAsset(assetLibrary.get(select.value));
+      label.append(select);
+      form.prepend(label);
+    }
   }
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -756,7 +793,7 @@ async function analyzeFilm({endpoint, model, key},title,file,duration,onStage) {
   const instruction='联合分析视频画面与原声音轨，禁止虚构。只输出简体中文 JSON：summary 字符串，shots 数组含 start、end（秒）、action；characters、scenes、objects 各为数组，包含 name、description，角色可加 englishName 和 referenceTime（原片中角色清晰可见的秒数，只闻其声或看不清时填 null）；audio_cues 数组含 start、end、speaker、text（原对白）、english（英文翻译）、sound。没有的类用空数组。保留真实发型服装与关键道具，听不清的对白留空。总时长 '+duration+' 秒。';
   const assetInstructions='按以下三类资产模板提取 description。整份结果仍返回上述单个 JSON；模板中的数组格式只适用于对应分类。作品所选风格和比例优先。场景只写无人空间，人物及动作写入角色或镜头。作品风格：'+$('style').selectedOptions[0].textContent+'。图片比例：'+$('imageRatio').value+'。';
   const known=[...assetLibrary.values()].filter(row=>row.url&&!row.standalone).map(({id,type,name,englishName,description})=>({id,type,name,englishName,description}));
-  const continuity='已知资产：'+JSON.stringify(known)+'。只提取本集实际出现的资产；若根据画面与上下文确认是同一角色、场景或道具，在该项 libraryId 填对应 id，沿用其名称。不同人物或不同地点不要合并。';
+  const continuity='已知资产：'+JSON.stringify(known)+'。只提取本集实际出现的资产；若根据画面与上下文确认是同一角色、场景或道具，在该项 libraryId 填对应 id，沿用其名称。不同人物或不同地点不要合并。同一本书按书名统一建档，名称使用《书名》，保留卷号及版本差异。';
   onStage('已读取原片，正在等待模型解析画面和原声');
   const messages=[{role:'user',content:[{type:'text',text:[instruction,assetInstructions,continuity,JSON.stringify(assetReferenceDocuments)].join('\n')},{type:'video_url',video_url:{url}}]}];
   let response;
@@ -816,6 +853,14 @@ async function analyzeFilm({endpoint, model, key},title,file,duration,onStage) {
         ?item.referenceTime:null
     }));
   }
+  const books=new Set();
+  normalized.objects=normalized.objects.filter(asset=>{
+    const title=bookTitleKey(asset,'道具');
+    if(!title)return true;
+    if(books.has(title))return false;
+    books.add(title);
+    return true;
+  });
   return normalized;
 }
 function extractTextStream(body) {

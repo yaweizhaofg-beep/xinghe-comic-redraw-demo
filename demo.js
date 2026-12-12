@@ -379,8 +379,8 @@ function saveProject(){
     library:[...assetLibrary.values()],
     episodes:episodes.map(({source,file,duration,analysis,unlocked,clipIndex,clips})=>({
       source,file,duration,analysis,unlocked,clipIndex,
-      clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl,linkedFrom,referenceIds,tailFrameUrl,completedTask})=>({
-        start,end,prompt,videoUrl,video,videoMessage,referenceVideoUrl,linkedFrom,referenceIds,tailFrameUrl,completedTask,
+      clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl,linkedFrom,referenceIds,tailFrameUrl,completedTask,videoVersions,adoptedVersion})=>({
+        start,end,prompt,videoUrl,video,videoMessage,referenceVideoUrl,linkedFrom,referenceIds,tailFrameUrl,completedTask,videoVersions,adoptedVersion,
         videoTask:videoTask&&{id:videoTask.id,linkedFrom:videoTask.linkedFrom,service:publicService(videoTask.service)}
       }))
     })),
@@ -821,6 +821,8 @@ async function preparePreviousFrame(previous,service,update){
   if(!firstFrame)firstFrame=await firstFrameFor(service,videoUrl,update);
   if(source.videoUrl===previous.url){
     source.tailFrameUrl=firstFrame;
+    const version=videoVersionsFor(source)[source.adoptedVersion];
+    if(version)version.tailFrameUrl=firstFrame;
     await saveProject();
   }
   return firstFrame;
@@ -1018,12 +1020,59 @@ function extractTextStream(body) {
   if (!complete) throw Error('文本输出未完成');
   return answer;
 }
+const videoPreviews=new WeakMap();
+function videoVersionsFor(clip){
+  if(!clip.videoVersions?.length&&clip.videoUrl){
+    const {videoUrl,linkedFrom,tailFrameUrl,completedTask}=clip;
+    clip.videoVersions=[{videoUrl,linkedFrom,tailFrameUrl,completedTask}];
+    clip.adoptedVersion=0;
+  }
+  return clip.videoVersions||[];
+}
+function adoptVideoVersion(clip,index){
+  const version=videoVersionsFor(clip)[index];
+  if(!version)return;
+  const {videoUrl,linkedFrom,tailFrameUrl,completedTask}=version;
+  Object.assign(clip,{videoUrl,linkedFrom,tailFrameUrl,completedTask,video:true,adoptedVersion:index});
+  videoPreviews.delete(clip);
+}
+function recordVideoVersion(clip,result,task,service){
+  const versions=videoVersionsFor(clip);
+  versions.push({videoUrl:result.url,linkedFrom:task.linkedFrom,tailFrameUrl:result.tailFrameUrl,
+    completedTask:{id:task.id,service:publicService(service)}});
+  clip.videoVersions=versions;
+  adoptVideoVersion(clip,versions.length-1);
+}
+function renderVideoHistory(clip){
+  const history=$('demoHistory');
+  const versions=videoVersionsFor(clip);
+  const current=videoPreviews.get(clip)??clip.adoptedVersion;
+  history.replaceChildren();
+  if(!versions.length){
+    history.textContent=clip.videoTask?'已提交任务 '+clip.videoTask.id:'尚无版本';
+    return;
+  }
+  for(const [index] of versions.entries()){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='v'+(index+1)+(index===clip.adoptedVersion?' · 已采用':'');
+    button.setAttribute('aria-pressed',String(index===current));
+    button.onclick=()=>{videoPreviews.set(clip,index);previewVideo();};
+    history.append(button);
+  }
+  if(current!==clip.adoptedVersion){
+    const use=document.createElement('button');
+    use.type='button';use.textContent='采用 v'+(current+1);
+    use.onclick=()=>{adoptVideoVersion(clip,current);previewVideo();saveProject();};
+    history.append(use);
+  }
+}
 function previewVideo() {
   const episode=currentEpisode();
   if(!episode)return;
   const ep=selectedClip(episode);
   const video = $('generatedVideo');
-  const url = ep.videoUrl;
+  const url = videoVersionsFor(ep)[videoPreviews.get(ep)]?.videoUrl||ep.videoUrl;
   if (video.getAttribute('src') !== (url || null)) {
     video.pause();
     if (url) video.src=url;
@@ -1040,7 +1089,7 @@ function previewVideo() {
   taskButton($('generateVideo'),ep.videoJob?'处理中':ep.videoTask?'任务已提交':'生成',(ep.videoJob||ep.videoTask)?(ep.videoMessage||'视频任务处理中'):'');
   syncEpisodeList();
   $('videoStatus').textContent=ep.videoMessage||'';
-  $('demoHistory').textContent=url?'供应商视频 · 生成完成':ep.videoTask?'已提交任务 '+ep.videoTask.id:'尚无版本';
+  renderVideoHistory(ep);
 }
 
 stepButtons.forEach(button => button.addEventListener('click', () => {
@@ -1581,7 +1630,7 @@ async function refreshClipTask(ep){
     if(result.url || result.failed) {
       ep.videoTask=null;
       ep.videoMessage=result.failed?'视频任务失败，请在供应商后台核对任务 '+task.id+'。':'新片已生成，可播放对照。';
-      if(result.url){ep.videoUrl=result.url;ep.video=true;ep.linkedFrom=task.linkedFrom;ep.tailFrameUrl=result.tailFrameUrl;ep.completedTask={id:task.id,service:publicService(service)};}
+      if(result.url)recordVideoVersion(ep,result,task,service);
     }
   }catch(error){ep.videoMessage=error.message;}
   finally {

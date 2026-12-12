@@ -6,14 +6,14 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-23">
+  <link rel="stylesheet" href="demo.css?v=studio-24">
   <script src="media-providers.js?v=studio-23" defer></script>
   <script src="project-store.js" defer></script>
   <script src="asset-references.js" defer></script>
   <script src="split.js?v=2" defer></script>
   <script src="export.js?v=2" defer></script>
   <script src="continuity.js?v=3" defer></script>
-  <script src="demo.js?v=studio-39" defer></script>
+  <script src="demo.js?v=studio-40" defer></script>
 </head>
 <body>
 <header>
@@ -110,7 +110,7 @@
       <div class="frame"><video id="generatedVideo" controls playsinline preload="metadata" hidden></video><div class="empty" id="waitingVideo">此片段尚无采用版本</div><span class="flag">新片</span></div>
     </div>
     <div class="line"><small id="clipCaption"></small><button id="playCompare" class="mini" disabled>播放对照</button><a id="openGenerated" hidden target="_blank" rel="noopener noreferrer">打开成片</a></div>
-    <details class="fold"><summary>历史记录</summary><div class="stack"><small id="demoHistory">尚无版本</small></div></details>
+    <details class="fold"><summary>历史记录</summary><div class="stack"><div id="demoHistory" class="video-history" aria-label="视频版本">尚无版本</div></div></details>
   </section>
 
   <aside class="inspector stack" id="worksSettings" aria-label="作品设置">

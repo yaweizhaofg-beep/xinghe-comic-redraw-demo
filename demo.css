@@ -66,3 +66,6 @@ button[aria-busy="true"]::before,.episode-working::after { content:""; display:i
 .image-history-grid label {cursor:pointer}
 .image-history-grid input {width:auto}
 .image-history-grid details {font-size:12px;overflow-wrap:anywhere}
+
+.video-history { display: flex; gap: 8px; flex-wrap: wrap; }
+.video-history button[aria-pressed="true"] { border-color: var(--hot); }

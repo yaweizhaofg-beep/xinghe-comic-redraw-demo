@@ -224,24 +224,18 @@ const restoreModelSettings={};
 let storageReady=false;
 let saveQueue=Promise.resolve();
 let saveRevision=0;
-let splitDraft=[],splitBusy=false,splitName='',splitPreviewUrl='';
-function clearSplitPreview(){
-  const video=$('splitPreview');video.pause();video.removeAttribute('src');video.load();video.hidden=true;
-  if(splitPreviewUrl)URL.revokeObjectURL(splitPreviewUrl);
-  splitPreviewUrl='';
-}
+let splitDraft=[],splitBusy=false,splitName='';
+$('openSplit').onclick=()=>{renderSplit();$('splitDialog').showModal();};
+$('splitNext').onclick=acceptSplit;
 function renderSplit(){
-  $('splitList').replaceChildren(...splitDraft.map((part,index)=>{
-    const li=document.createElement('li'),button=document.createElement('button');
-    button.textContent='第 '+(index+1)+' 集　'+part.start.toFixed(2)+' – '+part.end.toFixed(2)+' 秒';
-    button.onclick=()=>{clearSplitPreview();splitPreviewUrl=URL.createObjectURL(part.file);$('splitPreview').src=splitPreviewUrl;$('splitPreview').hidden=false;};
-    li.append(button);return li;
-  }));
+  if(splitDraft.length&&!splitBusy&&!$('splitStatus').textContent)$('splitStatus').textContent='原片已切好，可进入下一步。';
+  $('splitSummary').textContent=$('splitStatus').textContent;
+  $('splitNext').hidden=splitBusy||!splitDraft.length;
   $('splitFile').disabled=splitBusy;
   $('splitRun').disabled=splitBusy||!$('splitFile').files.length;
   $('next').disabled=splitBusy||(!splitDraft.length&&!episodes.length);
 }
-$('splitFile').onchange=()=>{clearSplitPreview();splitDraft=[];splitName='';$('splitStatus').textContent='';renderSplit();saveProject();};
+$('splitFile').onchange=()=>{splitDraft=[];splitName='';$('splitStatus').textContent='';renderSplit();saveProject();};
 $('splitRun').onclick=async()=>{
   if(splitBusy)return;
   const file=$('splitFile').files[0];if(!file)return;
@@ -251,9 +245,9 @@ $('splitRun').onclick=async()=>{
     $('splitStatus').textContent='正在读取原片并加载切分组件…';
     const duration=await readVideoDuration(url);
     if(!Number.isFinite(duration)||duration<=0)throw Error('未能读取有效的视频时长。');
-    splitDraft=await splitVideoFile(file,duration,message=>$('splitStatus').textContent=message);
+    splitDraft=await splitVideoFile(file,duration,message=>{$('splitStatus').textContent=$('splitSummary').textContent=message;});
     splitName=file.name.replace(/\.[^.]+$/,'');
-    $('splitStatus').textContent='已按原片顺序切好 '+splitDraft.length+' 集。点击下一步进入原片输入。';
+    $('splitStatus').textContent='原片已切好，可进入下一步。';
     await saveProject();
   }catch(error){$('splitStatus').textContent=error.message;}
   finally{URL.revokeObjectURL(url);splitBusy=false;if(state.step===-1)renderSplit();}
@@ -266,7 +260,7 @@ function acceptSplit(){
     const source={title:part.file.name.slice(0,-4),characters:[],scenes:[],objects:[],shots:[],audio_cues:[]};
     episodes.push(makeEpisode(source,part.file,URL.createObjectURL(part.file),part.end-part.start));
   }
-  splitDraft=[];clearSplitPreview();$('splitFile').value='';$('splitStatus').textContent='';
+  splitDraft=[];$('splitFile').value='';$('splitStatus').textContent='';
   if(!$('projectName').value.trim())$('projectName').value=splitName;
   splitName='';$('projectName').oninput();showEpisode(first);
 }
@@ -362,7 +356,7 @@ function showStep(step) {
   if (step < -1 || step > (ep?.unlocked??0)) return;
   if(step!==0)$('sourceUpload').pause();
   if(step!==2){$('originalUpload').pause();$('generatedVideo').pause();}
-  if(state.step===-1&&step!==-1)clearSplitPreview();
+  if(step!==-1&&$('splitDialog').open)$('splitDialog').close();
   $('splitStage').hidden=step!==-1;
   state.step = step;
   viewNames.forEach((name, i) => { $(name).hidden = i !== step; });

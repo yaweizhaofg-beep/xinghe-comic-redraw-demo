@@ -6,18 +6,18 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-20">
+  <link rel="stylesheet" href="demo.css?v=studio-21">
   <script src="media-providers.js?v=studio-19" defer></script>
   <script src="project-store.js" defer></script>
   <script src="asset-references.js" defer></script>
-  <script src="split.js?v=1" defer></script>
-  <script src="demo.js?v=studio-28" defer></script>
+  <script src="split.js?v=2" defer></script>
+  <script src="demo.js?v=studio-29" defer></script>
 </head>
 <body>
 <header>
   <div class="brand"><span class="brand-logo" role="img" aria-label="星核耀火"></span><small>/ 漫剧转绘</small></div>
   <nav id="steps" aria-label="转绘步骤">
-    <button type="button" data-step="-1" class="current" aria-current="step"><i>1</i> 切分集</button>
+    <button type="button" data-step="-1" class="current" aria-current="step"><i>1</i> 切分原片</button>
     <button type="button" data-step="0"><i>2</i> 原片输入</button>
     <button type="button" data-step="1" disabled><i>3</i> 资产确认</button>
     <button type="button" data-step="2" disabled><i>4</i> 片段编辑</button>
@@ -33,12 +33,9 @@
   </aside>
 
   <section class="stage stack" id="splitStage" hidden>
-    <h2>切分集</h2>
-    <label class="field">选择完整原片<input id="splitFile" type="file" accept="video/*,.mp4,.mov,.webm"></label>
-    <small>每集约 15 秒，优先在镜头切换和声音停顿处切分。</small>
-    <button id="splitRun" type="button" class="primary" disabled>一键切分</button>
-    <small id="splitStatus" role="status"></small><ol id="splitList"></ol>
-    <video id="splitPreview" controls playsinline hidden style="max-width:100%;max-height:36vh"></video>
+    <h2>切分原片</h2>
+    <button type="button" class="primary" id="openSplit">上传完整原片</button>
+    <small id="splitSummary" role="status"></small>
   </section>
   <section class="stage stack" id="source">
     <div class="line"><h2>原片输入</h2><button data-demo-tool="upload">上传视频</button></div>
@@ -127,6 +124,17 @@
 </div></main>
 <footer><span id="title">未命名作品</span><span>● 公开工作台</span><span id="saveState" role="status"></span><details class="project-menu"><summary>工程 ▴</summary><div><button id="downloadAnalysis" disabled>导出解析 JSON</button></div></details></footer>
 
+<dialog id="splitDialog" aria-labelledby="splitHeading">
+  <form method="dialog"><button class="close" aria-label="关闭原片上传">×</button></form>
+  <div class="stack">
+    <h2 id="splitHeading">上传完整原片</h2>
+    <label class="field">选择视频<input id="splitFile" type="file" accept="video/*,.mp4,.mov,.webm"></label>
+    <small>按镜头切换和声音停顿自动切分，每段约 15 秒。</small>
+    <button id="splitRun" type="button" class="primary" disabled>一键切分</button>
+    <small id="splitStatus" role="status"></small>
+    <button id="splitNext" class="primary" hidden>下一步 · 原片输入</button>
+  </div>
+</dialog>
 <dialog id="demoDialog"><form method="dialog"><button aria-label="关闭" class="close">×</button></form><div id="demoModal"></div></dialog>
 <dialog id="dialog" class="model-drawer" aria-labelledby="textSettingsTitle">
   <form method="dialog"><button aria-label="关闭模型设置" class="close">×</button></form>

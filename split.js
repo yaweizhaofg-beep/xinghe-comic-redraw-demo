@@ -31,7 +31,7 @@ async function splitWorker({data:{file,duration,packed}}){
     bounds.push(duration);
     core.setLogger(()=>{});
     for(let i=0;i<count;i++){
-      postMessage({status:'正在导出第 '+(i+1)+' / '+count+' 集'});
+      postMessage({status:'正在切分原片 · '+Math.round(i/count*100)+'%'});
       const start=bounds[i],end=bounds[i+1];
       run(['-ss',String(start),'-i','source','-t',String(end-start),'-map','0:v:0','-map','0:a:0?','-vf',"scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-preset','ultrafast','-crf','20','-maxrate','5M','-bufsize','5M','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','episode.mp4']);
       const output=core.FS.readFile('episode.mp4');

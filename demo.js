@@ -451,7 +451,8 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
     reader.readAsDataURL(file);
   });
   const instruction='联合分析视频画面与原声音轨，禁止虚构。只输出简体中文 JSON：summary 字符串，shots 数组含 start、end（秒）、action；characters、scenes、objects 各为数组，包含 name、description，角色可加 englishName 和 referenceTime（原片中角色清晰可见的秒数，只闻其声或看不清时填 null）；audio_cues 数组含 start、end、speaker、text（原对白）、english（英文翻译）、sound。没有的类用空数组。保留真实发型服装与关键道具，听不清的对白留空。总时长 '+duration+' 秒。';
-  const messages=[{role:'user',content:[{type:'text',text:instruction},{type:'video_url',video_url:{url}}]}];
+  const assetInstructions='按以下三类资产模板提取 description。整份结果仍返回上述单个 JSON；模板中的数组格式只适用于对应分类。作品所选风格和比例优先。场景只写无人空间，人物及动作写入角色或镜头。作品风格：'+$('style').selectedOptions[0].textContent+'。图片比例：'+$('imageRatio').value+'。';
+  const messages=[{role:'user',content:[{type:'text',text:[instruction,assetInstructions,JSON.stringify(assetReferenceDocuments)].join('\n')},{type:'video_url',video_url:{url}}]}];
   let response;
   try {
     response = await fetch(endpoint, {
@@ -596,6 +597,29 @@ $('parse').onclick = async () => {
     if(ep===currentEpisode())$('parse').disabled=false;
   }
 };
+function characterSheetLayout(ratio){
+ return [
+  '按以下统一定妆版式出图。单张 '+ratio+' 画布，纯白背景（#FFFFFF），不出现文字。',
+  '第一优先级：整张图恰好有两个头，全部在左侧两个肖像格。右侧三格是服装商品展示，衣领内为空，衣领到各格顶端全是纯白底。',
+  '【左半】约占2/5，上下排列同一角色两张头肩特写。头部占格子高度约7成，头顶到下巴完整显示不裁切，四周仅留少量边距，五官与发型清晰。',
+  '图1（上）：正面特写。',
+  '图2（下）：90度正侧面特写，展示左脸侧颜，鼻尖朝画面左边缘，禁止展示右脸。',
+  '【右半】约占3/5，三个从空领口到鞋底的服装版型视图，从左到右为正面、正侧面、背面。',
+  '必须完全移除头部和脖子，颈部领口直接空出来。三个衣领上方均不得有头、脸、头发、发冠、耳朵、颈部皮肤或人台颈柱。',
+  '必须保留完整的躯干、双臂、双手（十指清晰）和双腿。双手空手，自然下垂贴于体侧，突出服装版型与材质。',
+  '侧面立绘为标准90度正侧面，脚尖与胸口朝画面左边缘，仅见左手臂，双腿并拢重叠，禁止朝右、3/4侧面与45度侧背。',
+  '三个立绘等高等宽等间距，脚底同线、肩线同高、领口同高，身体大小一致，如同原地转身。',
+  '所有格子服装、配色、配饰完全一致，多视角高度统一。'
+ ].join('\n');
+}
+function assetImagePrompt(asset, type, style, ratio){
+  const description=asset.name+'。'+asset.description+'。'+style+(ratio==='auto'?'':'，画面比例 '+ratio);
+  if(type==='场景')return ['无人场景空镜，只呈现空间、陈设、材质、前中远景和光照。',description,'从描述中仅提取场地信息。移除所有人物、外星角色、人形剪影、手部、人影与人物倒影。'].join('\n');
+  if(type==='道具')return [description,'纯白背景独立静物展示，突出结构、材质与使用痕迹，画面无持物者或手部。'].join('\n');
+  return [characterSheetLayout(ratio==='auto'?'16:9':ratio),description,
+    '沿用原片发型、发长、发色及束发方式。五官与发型描述仅用于左列头像，右列服装从空领口画到鞋底。'
+  ].join('\n\n');
+}
 $('generateAssets').onclick = async () => {
   if(assetBatchRunning)return;
   const ep=currentEpisode(),service=mediaServices.image;
@@ -610,11 +634,12 @@ $('generateAssets').onclick = async () => {
   ep.assetError='';
   showAsset();
   try {
-    for(const asset of episodeAssets(ep.analysis||ep.source)) {
+    const groups=ep.analysis||ep.source;
+    for(const asset of episodeAssets(groups)) {
       if(pictureReady(asset))continue;
       const pending=pendingPictures.get(asset.id);
       const task=sameService(pending?.service,service)&&!pending.terminal ? {...pending,service} :
-        {service,order:crypto.randomUUID(),prompt:asset.name+'。'+asset.description+'。'+style+(ratio==='auto'?'':'，画面比例 '+ratio),ratio};
+        {service,order:crypto.randomUUID(),prompt:assetImagePrompt(asset,groups.characters.includes(asset)?'角色':groups.scenes.includes(asset)?'场景':'道具',style,ratio),ratio};
       pendingPictures.set(asset.id,task);
       if(service.star)await saveProject();
       const progress=message=>{

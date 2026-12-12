@@ -767,6 +767,21 @@ function mapPromptMentions(prompt,pattern,replace){
     return line.slice(0,end).replace(pattern,replace)+line.slice(end);
   }).join('\n');
 }
+function canonicalCharacterMentions(prompt,characters){
+  const aliases=new Map(),canonical=new Map();
+  for(const asset of characters){
+    const title=assetTitle(asset);
+    if(asset.englishName)canonical.set(title,'@'+title);
+    for(const name of [asset.name,...(asset.aliases||[])]){
+      if(typeof name!=='string')continue;
+      const mention=asset.englishName?'@'+title:name;
+      if(aliases.has(name)&&aliases.get(name)!==mention)aliases.set(name,name);
+      else aliases.set(name,mention);
+    }
+  }
+  for(const [name,mention] of canonical)aliases.set(name,mention);
+  return mapPromptMentions(prompt,assetMentionPattern([...aliases.keys()]),(_,name)=>aliases.get(name));
+}
 function updatePrompt() {
   const ep=currentEpisode();
   const clip=selectedClip(ep);
@@ -783,14 +798,12 @@ function updatePrompt() {
       return [line&&'对白：'+cue.speaker+' · '+line,cue.sound&&'声音：'+cue.sound].filter(Boolean).join('；');
     }).filter(Boolean)
   ].join('\n');
-  const names=analysis.characters.flatMap(asset=>[asset.name,asset.englishName,...(asset.aliases||[])]);
-  const pattern=assetMentionPattern(names);
-  $('prompt').value=mapPromptMentions($('prompt').value,pattern,(_,name)=>'@'+name);
+  $('prompt').value=canonicalCharacterMentions($('prompt').value,analysis.characters);
   highlightPrompt();
 }
 function highlightPrompt(){
   const prompt=$('prompt'),mirror=$('roleMirror');
-  const names=referenceOptions().flatMap(({asset})=>[asset.name,asset.englishName,...(asset.aliases||[])]);
+  const names=referenceOptions().map(({asset})=>assetTitle(asset));
   const pattern=assetMentionPattern(names,true);
   const content=document.createDocumentFragment();
   let end=0;
@@ -1350,7 +1363,8 @@ async function generateDemoVideo(){
   };
   update('正在提交视频任务…');
   try {
-    let firstFrame,referenceVideo=link,videoPrompt=prompt;
+    const normalizedPrompt=canonicalCharacterMentions(prompt,(episode.analysis||episode.source).characters);
+    let firstFrame,referenceVideo=link,videoPrompt=normalizedPrompt;
     if(previous){
       if(mode==='video'){
         referenceVideo=previous.url;
@@ -1360,7 +1374,7 @@ async function generateDemoVideo(){
           const result=await mediaProviders.queryVideo(service,task.id).catch(()=>null);
           referenceVideo=result?.url||referenceVideo;
         }
-        videoPrompt='视频1是上一段已完成的成片。参考结尾的动作、站位和镜头衔接，只生成以下新片段。角色外观优先使用各自对应的参考图片。\n'+prompt;
+        videoPrompt='视频1是上一段已完成的成片。参考结尾的动作、站位和镜头衔接，只生成以下新片段。角色外观优先使用各自对应的参考图片。\n'+normalizedPrompt;
       }else{
         update('正在提取'+previous.label+'的尾帧…');
         firstFrame=await preparePreviousFrame(previous,service,update);

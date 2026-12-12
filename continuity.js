@@ -1,8 +1,12 @@
 'use strict';
 async function readTailFrame(videoUrl){
-  const response=await fetch(videoUrl);
-  if(!response.ok)throw Error('读取上一段转绘视频失败（HTTP '+response.status+'）');
-  const source=await response.arrayBuffer();
+  let video=videoUrl;
+  if(!(video instanceof Blob)){
+    const response=await fetch(videoUrl).catch(()=>{throw Error('浏览器无法下载上一段成片。可在备用来源中选择已下载的上一段转绘视频。');});
+    if(!response.ok)throw Error('读取上一段转绘视频失败（HTTP '+response.status+'）');
+    video=await response.blob();
+  }
+  const source=await video.arrayBuffer();
   await loadSplitEngine();
   async function extract({data:{source,packed}}){
     try{
@@ -29,7 +33,7 @@ async function readTailFrame(videoUrl){
   }finally{worker?.terminate();URL.revokeObjectURL(url);}
 }
 
-async function firstFrameFor(service,videoUrl){
+async function firstFrameFor(service,videoUrl,onProgress){
   const frame=await readTailFrame(videoUrl);
   if(!service.star){
     return new Promise((resolve,reject)=>{
@@ -39,9 +43,10 @@ async function firstFrameFor(service,videoUrl){
       reader.readAsDataURL(frame);
     });
   }
+  onProgress?.('正在申请尾帧上传权限…');
   const auth=await fetch(new URL('/openapi/plugin/v1/assets/upload-sts',service.endpoint),{
     method:'POST',headers:{'X-API-KEY':service.key},credentials:'omit',redirect:'error'
-  });
+  }).catch(()=>{throw Error('无法连接星核素材授权接口，可在备用来源中填写尾帧图片直链。');});
   if(!auth.ok)throw Error('获取星核尾帧上传权限失败（HTTP '+auth.status+'）');
   const {data:d}=await auth.json();
   if(!d?.securityToken||!d.uploadPrefix)throw Error('星核未返回有效的素材上传凭证。');
@@ -66,7 +71,8 @@ async function firstFrameFor(service,videoUrl){
   const form=new FormData();
   for(const [name,value] of Object.entries({...fields,policy,'x-oss-signature':hex(secret)}))form.append(name,value);
   form.append('file',frame,'tail.png');
-  const uploaded=await fetch(host,{method:'POST',body:form,credentials:'omit',redirect:'error'});
+  onProgress?.('正在上传上一段尾帧…');
+  const uploaded=await fetch(host,{method:'POST',body:form,credentials:'omit',redirect:'error'}).catch(()=>{throw Error('浏览器无法上传尾帧，可在备用来源中填写尾帧图片直链。');});
   if(!uploaded.ok)throw Error('尾帧上传失败（HTTP '+uploaded.status+'）');
   return (d.publicUrlBase||host).replace(/\/$/,'')+'/'+key.split('/').map(encodeURIComponent).join('/');
 }

@@ -820,6 +820,7 @@ function referenceDialog(confirm){
       source.videoJob?'正在处理，请稍后再试。':previous.ready?'的转绘尾帧将作为本段首帧。':
       previous.url?'的上游成片已更换，请先更新接续片段。':'尚无转绘视频，请先完成该片段。';
     openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label+' '+message)+'</p>'+
+      (canContinue?'<details id="frameFallback"><summary>尾帧备用来源</summary><label class="field">选择上一段转绘视频<input id="localPreviousVideo" type="file" accept="video/*"></label><label class="field">或填写上一段尾帧图片直链（HTTPS）<input id="previousFrameUrl" type="url"></label></details>':'')+
       (waiting?'<button id="queryPreviousVideo">查询上一段任务</button>':'')+
       '<button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');
     $('confirmDemoVideo').disabled=!canContinue;
@@ -1164,11 +1165,15 @@ async function generateDemoVideo(){
   const previous=ordered[ordered.findIndex(part=>part.clip===ep)-1];
   if(previous&&(!previous.ready||previous.clip.videoTask||previous.clip.videoJob)){$('demoReferenceStatus').textContent='请先完成上一段转绘。';return;}
   const refs=selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
+  const localVideo=$('localPreviousVideo')?.files[0];
+  const frameUrl=$('previousFrameUrl')?.value.trim();
+  const submit=$('confirmDemoVideo'),status=$('demoReferenceStatus');
+  if(frameUrl&&(!mediaProviders.httpsMedia(frameUrl)||localVideo)){status.textContent='请选择一种备用来源，图片直链须使用 HTTPS。';return;}
   ep.videoJob=true;
+  submit.disabled=true;
   $('generateVideo').disabled=true;
-  $('demoDialog').close();
   const update = message => {
-    ep.videoMessage=message;syncEpisodeList();
+    status.textContent=ep.videoMessage=message;syncEpisodeList();
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
   };
   update('正在提交视频任务…');
@@ -1176,7 +1181,7 @@ async function generateDemoVideo(){
     let firstFrame;
     if(previous){
       update('正在提取'+previous.label+'的尾帧…');
-      firstFrame=await firstFrameFor(service,previous.url);
+      firstFrame=frameUrl||await firstFrameFor(service,localVideo||previous.url,update);
       const fresh=filmParts();
       const before=fresh[fresh.findIndex(part=>part.clip===ep)-1];
       if(!before?.ready||before.clip.videoTask||before.clip.videoJob||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
@@ -1185,10 +1190,13 @@ async function generateDemoVideo(){
     ep.referenceVideoUrl=link;
     const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),link,firstFrame);
     ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};
+    if(submit.isConnected)$('demoDialog').close();
     update('已提交任务 '+id+'，点击「刷新任务」查询结果。');
   } catch(error) {
     update(error.message);
+    if(submit.isConnected&&previous)$('frameFallback').open=true;
   } finally {
+    submit.disabled=false;
     ep.videoJob=false;syncEpisodeList();if(state.step===3)renderFilm();
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
     saveProject();

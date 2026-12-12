@@ -145,9 +145,20 @@ function syncLibraryImages(){
     if(episodeAssets(ep.analysis).every(pictureReady))ep.unlocked=2;
   }
 }
-function storeAssetImage(asset,type,url){
+function assetVersions(row){
+  if(!row.history)row.history=[];
+  if(row.url&&!row.history.some(version=>version.url===row.url))row.history.push({url:row.url});
+  return row.history;
+}
+function recordAssetImage(row,url,task){
+  const versions=assetVersions(row);
+  versions.push({url,prompt:task?.prompt||'',refs:task?.refs||[],created:Date.now()});
+  row.url=url;
+}
+function storeAssetImage(asset,type,url,task){
   const previous=assetLibrary.get(asset.libraryId)||(bookTitleKey(asset,type)&&reusableAsset(asset,type));
-  const row={...asset,id:previous?.type===type?previous.id:asset.id,type,url};
+  const row=previous?.type===type?previous:{...asset,type};
+  recordAssetImage(row,url,task);
   assetLibrary.set(row.id,row);
   useLibraryImage(asset,row);
   for(const ep of episodes){
@@ -191,7 +202,7 @@ function showAssetLibrary(type){
   render();
 }
 function editLibraryAsset(row){
-  openDemoDialog(row.type+'资产详情','<button type="button" id="libBack">‹ 返回资产库</button><form id="libForm" class="stack"><label>名称<input name="name" required></label><label>描述<textarea name="description" required></textarea></label><button value="save">保存</button><button value="generate">生成主图</button><p role="status"></p></form>');
+  openDemoDialog(row.type+'资产详情','<button type="button" id="libBack">‹ 返回资产库</button><form id="libForm" class="stack"><label>名称<input name="name" required></label><label>资产描述<textarea name="description" required></textarea></label><label>图片提示词<textarea name="imagePrompt" rows="7" placeholder="默认按资产描述和作品风格生成"></textarea></label><div id="imageHistory"></div><button value="save">保存</button><button value="generate">生成主图</button><p role="status"></p></form>');
   $('libBack').onclick=()=>showAssetLibrary(row.type);
   const form=$('libForm');
   form.querySelector('[role=status]').textContent=row.feedback||'';
@@ -201,6 +212,37 @@ function editLibraryAsset(row){
     const image=document.createElement('img');
     image.className='asset-image-preview';image.src=row.url;form.prepend(image);
   }
+  const versions=assetVersions(row);
+  const pending=row.task&&!row.task.terminal?row.task:null;
+  const defaultPrompt=()=>assetImagePrompt({...row,name:form.elements.namedItem('name').value,description:form.elements.description.value},row.type,$('style').selectedOptions[0].textContent,$('imageRatio').value);
+  const promptField=form.elements.imagePrompt;
+  let custom=Boolean(row.imagePrompt||pending);
+  promptField.value=pending?.prompt||row.imagePrompt||(row.name?defaultPrompt():'');
+  promptField.oninput=()=>{custom=Boolean(promptField.value.trim());};
+  form.oninput=event=>{if(!custom&&['name','description'].includes(event.target.name))promptField.value=defaultPrompt();};
+  const selectedRefs=new Set(pending?.refs??row.selectedRefs??(row.url?[row.url]:[]));
+  const history=$('imageHistory');
+  if(versions.length){
+    const heading=document.createElement('h3');heading.textContent='历史图片 · 勾选作为生成参考';history.append(heading);
+    const grid=document.createElement('div');grid.className='image-history-grid';history.append(grid);
+    for(const [i,version] of versions.entries()){
+      const card=document.createElement('div');
+      const label=document.createElement('label'),check=document.createElement('input'),image=new Image();
+      check.type='checkbox';check.checked=selectedRefs.has(version.url);check.disabled=Boolean(pending);
+      check.onchange=()=>{if(check.checked)selectedRefs.add(version.url);else selectedRefs.delete(version.url);};
+      image.src=version.url;image.alt='版本 '+(i+1);
+      label.append(image,check,'版本 '+(i+1)+(version.url===row.url?' · 当前主图':''));
+      card.append(label);
+      if(version.prompt){
+        const details=document.createElement('details'),summary=document.createElement('summary'),text=document.createElement('p');
+        summary.textContent='生成提示词';text.textContent=version.prompt;details.append(summary,text);card.append(details);
+      }
+      grid.append(card);
+    }
+  }
+  const generate=form.querySelector('[value=generate]');
+  generate.textContent=pending?'继续原任务':row.url?'重新生成主图':'生成主图';
+  promptField.readOnly=Boolean(pending);
   const titleKey=bookTitleKey(row,row.type);
   if(titleKey){
     const versions=[...assetLibrary.values()].filter(item=>bookTitleKey(item,row.type)===titleKey);
@@ -221,6 +263,8 @@ function editLibraryAsset(row){
     row.name=form.elements.namedItem('name').value.trim();
     row.description=form.elements.description.value.trim();
     if(!row.name||!row.description)return;
+    row.imagePrompt=custom?promptField.value.trim():'';
+    row.selectedRefs=[...selectedRefs];
     assetLibrary.set(row.id,row);
     if(event.submitter?.value!=='generate'){await saveProject();showAssetLibrary(row.type);return;}
     saveProject();
@@ -229,22 +273,34 @@ function editLibraryAsset(row){
     assetBatchRunning=true;
     try{
       const ratio=$('imageRatio').value;
-      const task=row.task&&!row.task.terminal&&sameService(row.task.service,service)?row.task:{
+      if(pending&&!sameService(pending.service,service))throw Error('请切回提交原任务的图片模型和线路，再继续查询。');
+      if(service.star&&row.selectedRefs.some(url=>!mediaProviders.httpsMedia(url)))throw Error('星核参考图需要 HTTPS 地址，请取消本地图片或使用已上传的主图。');
+      const task=pending||{
         order:crypto.randomUUID(),ratio,service:publicService(service),
-        prompt:assetImagePrompt(row,row.type,$('style').selectedOptions[0].textContent,ratio)};
+        prompt:row.imagePrompt||defaultPrompt(),refs:[...selectedRefs]};
       row.task=task;
       await saveProject();
       taskButton(form.querySelector('[value=generate]'),'正在生成','正在请求图片服务');
       status.textContent=row.feedback='正在生成主图…';
-      row.url=await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,message=>{status.textContent=row.feedback=message;if($('libraryRows'))showAssetLibrary(row.type);});
+      const resultUrl=await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,message=>{status.textContent=row.feedback=message;if($('libraryRows'))showAssetLibrary(row.type);});
+      recordAssetImage(row,resultUrl,task);row.selectedRefs=[resultUrl];
       delete row.task;row.feedback='主图已就绪';
       for(const ep of episodes)for(const asset of ep.analysis?.[assetKeys[row.type]]||[]){
         if(asset.libraryId===row.id)useLibraryImage(asset,row);
       }
       syncLibraryImages();
       if(form.isConnected&&$('demoDialog').open)editLibraryAsset(row);
-    }catch(error){status.textContent=row.feedback=error.message;}
-    finally{if($('libraryRows'))showAssetLibrary(row.type);taskButton(form.querySelector('[value=generate]'),'生成主图');assetBatchRunning=false;await saveProject();if(state.step===1)showAsset();}
+    }catch(error){
+      if(row.task&&!row.task.id&&(!service.star||error.code==='IMAGE_RATIO'||(error.status>=400&&error.status<500&&error.status!==408&&error.status!==429)))delete row.task;
+      status.textContent=row.feedback=error.message;
+    }
+    finally{
+      assetBatchRunning=false;
+      if($('libraryRows'))showAssetLibrary(row.type);
+      else if(form.isConnected&&$('demoDialog').open)editLibraryAsset(row);
+      await saveProject();
+      if(state.step===1)showAsset();
+    }
   };
 }
 let assetBatchRunning=false;
@@ -1043,7 +1099,7 @@ async function generateAssetImages(singleAsset){
       progress('正在请求图片服务…');
       try{
         const url=await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress);
-        storeAssetImage(asset,Object.keys(assetKeys).find(type=>groups[assetKeys[type]].includes(asset)),url);
+        storeAssetImage(asset,Object.keys(assetKeys).find(type=>groups[assetKeys[type]].includes(asset)),url,task);
       }catch(error){
         task.feedback=error.message;
         if(!task.id&&(error.code==='IMAGE_RATIO'||[400,404,422].includes(error.status)))pendingPictures.delete(asset.id);

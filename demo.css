@@ -60,3 +60,9 @@ button[aria-busy="true"]::before,.episode-working::after { content:""; display:i
 }
 #videoReferences .ref-tile img { height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
 #videoReferences .ref-tile small { white-space: normal; color: var(--soft); }
+
+.image-history-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px}
+.image-history-grid img {display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--raised)}
+.image-history-grid label {cursor:pointer}
+.image-history-grid input {width:auto}
+.image-history-grid details {font-size:12px;overflow-wrap:anywhere}

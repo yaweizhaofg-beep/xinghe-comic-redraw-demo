@@ -44,12 +44,12 @@ const mediaProviders = (() => {
 
   async function request(service, path, payload, orderKey) {
     const headers = service.star ? {'X-API-KEY':service.key} : {Authorization:'Bearer '+service.key};
-    if (payload) headers['Content-Type'] = 'application/json';
+    if (payload && !(payload instanceof FormData)) headers['Content-Type'] = 'application/json';
     if (orderKey) headers['Idempotency-Key'] = orderKey;
     let response;
     try {
       response = await fetch(service.endpoint + '/' + path, {
-        method:payload ? 'POST' : 'GET', headers, body:payload ? JSON.stringify(payload) : undefined,
+        method:payload ? 'POST' : 'GET', headers, body:payload instanceof FormData ? payload : payload ? JSON.stringify(payload) : undefined,
         credentials:'omit', redirect:'error', signal:AbortSignal.timeout(60000)
       });
     } catch (error) {
@@ -73,7 +73,21 @@ const mediaProviders = (() => {
   async function image(service, prompt, ratio, pending, onTask, onStatus) {
     const path = 'images/generations';
     if (!service.star) {
-      const result = await request(service, path, {model:service.model, prompt, ...(sizes[ratio]?{size:sizes[ratio]}:{})});
+      const params={model:service.model,prompt,...(sizes[ratio]?{size:sizes[ratio]}:{})};
+      let body=params;
+      const refs=pending.refs||[];
+      if(refs.length){
+        body=new FormData();
+        for(const [name,value] of Object.entries(params))body.append(name,value);
+        for(const [i,url] of refs.entries()){
+          const response=await fetch(url,{credentials:'omit'});
+          if(!response.ok)throw Error('无法读取第 '+(i+1)+' 张历史参考图。');
+          const blob=await response.blob();
+          const ext={'image/jpeg':'jpg','image/webp':'webp'}[blob.type]||'png';
+          body.append(refs.length===1?'image':'image[]',blob,'reference-'+(i+1)+'.'+ext);
+        }
+      }
+      const result=await request(service,refs.length?'images/edits':path,body);
       const first = result.data?.[0];
       const url = httpsMedia(first?.url) || (first?.b64_json ? 'data:image/png;base64,'+first.b64_json : '');
       if (!url) throw Error('接口没有返回可用的图片。');
@@ -86,6 +100,7 @@ const mediaProviders = (() => {
         throw error;
       }
       const result = await request(service,path,{model_key:service.model, route_id:service.route, prompt,
+        ...(pending.refs?.length?{ref_urls:pending.refs}:{}),
         ...(ratio==='auto'?{}:{aspect_ratio:ratio})},pending.order);
       pending.id = (result.data ?? result).task_id;
       if (!pending.id) throw Error('星核未返回图片任务编号。');

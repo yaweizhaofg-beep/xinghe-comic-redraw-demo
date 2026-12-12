@@ -827,6 +827,36 @@ async function preparePreviousFrame(previous,service,update){
   }
   return firstFrame;
 }
+function mountVideoReferencePicker(clip,panel){
+  const limit=mediaProviders.maxVideoReferenceImages;
+  const groups=new Map();
+  for(const {type,asset,ready} of referenceOptions()){
+    const key=ready?generatedPictures.get(asset.id):asset.id;
+    if(!groups.has(key))groups.set(key,{ids:[],names:[],ready});
+    const group=groups.get(key);
+    group.ids.push(asset.id);
+    group.names.push(type+' · '+assetTitle(asset));
+  }
+  let count=0;
+  const choices=[...groups.values()].map(({ids,names,ready})=>{
+    const selected=ready&&count<limit&&(!Array.isArray(clip.referenceIds)||ids.some(id=>clip.referenceIds.includes(id)));
+    if(selected)count++;
+    return '<label class="ref"><input type="checkbox" value="'+safeHtml(ids[0])+'" '+(ready?'data-ready':'disabled')+(selected?' checked':'')+'> '+safeHtml(names.join(' / '))+(ready?'':' · 待生成')+'</label>';
+  }).join('');
+  panel.innerHTML='<p id="referenceCount" role="status"></p><div class="stack" id="demoReferenceOptions">'+choices+'</div>';
+  const options=$('demoReferenceOptions');
+  const updateCount=()=>{
+    const checked=[...options.querySelectorAll('input:checked')];
+    $('referenceCount').textContent='已选 '+checked.length+' / '+limit+' 张参考图'+(checked.length===limit?'，取消一张即可替换。':'');
+    for(const input of options.querySelectorAll('[data-ready]'))input.disabled=!input.checked&&checked.length>=limit;
+    return checked;
+  };
+  updateCount();
+  options.onchange=()=>{
+    clip.referenceIds=updateCount().map(input=>input.value);
+    saveProject();
+  };
+}
 function referenceDialog(confirm){
   const ordered=filmParts();
   const active=currentEpisode();
@@ -848,11 +878,20 @@ function referenceDialog(confirm){
       mode.id='continuityMode';
       mode.add(new Option('视频直链接续','video'));
       mode.add(new Option('精确尾帧接续','frame'));
-      mode.value=source.tailFrameUrl?'frame':'video';
+
       const label=document.createElement('label');
       label.className='field';label.textContent='接续方式';label.append(mode);
       $('confirmDemoVideo').before(label);
-      const describe=()=>{$('demoReferenceStatus').textContent=mode.value==='video'?'直接将上一段成片链接送给视频模型，参考末尾画面继续动作。':'自动取上一段最后一帧作为本段首帧。';};
+      const panel=document.createElement('div');
+      $('confirmDemoVideo').before(panel);
+      mountVideoReferencePicker(selectedClip(active),panel);
+      mode.value=source.tailFrameUrl&&!panel.querySelector('input:checked')?'frame':'video';
+      const describe=()=>{
+        panel.hidden=mode.value==='frame';
+        $('demoReferenceStatus').textContent=panel.hidden
+          ?'精确尾帧模式只提交上一段尾帧。需要绑定角色参考图时，请选择视频直链接续。'
+          :'提交上一段成片直链，以及下方勾选的角色、场景和道具参考图。';
+      };
       mode.onchange=describe;describe();
     }
     if(waiting){
@@ -877,35 +916,9 @@ function referenceDialog(confirm){
   }
   if(!active)return;
   const clip=selectedClip(active);
-  const limit=mediaProviders.maxVideoReferenceImages;
-  const groups=new Map();
-  for(const {type,asset,ready} of referenceOptions()){
-    const key=ready?generatedPictures.get(asset.id):asset.id;
-    if(!groups.has(key))groups.set(key,{ids:[],names:[],ready});
-    const group=groups.get(key);
-    group.ids.push(asset.id);
-    group.names.push(type+' · '+assetTitle(asset));
-  }
-  let count=0;
-  const choices=[...groups.values()].map(({ids,names,ready})=>{
-    const selected=ready&&count<limit&&(!Array.isArray(clip.referenceIds)||ids.some(id=>clip.referenceIds.includes(id)));
-    if(selected)count++;
-    return '<label class="ref"><input type="checkbox" value="'+safeHtml(ids[0])+'" '+(ready?'data-ready':'disabled')+(selected?' checked':'')+'> '+safeHtml(names.join(' / '))+(ready?'':' · 待生成')+'</label>';
-  }).join('');
-  openDemoDialog(confirm?'提交视频转绘':'参考素材','<p id="referenceCount" role="status"></p><div class="stack" id="demoReferenceOptions">'+choices+'</div>'+
+  openDemoDialog(confirm?'提交视频转绘':'参考素材','<div id="videoReferencePicker"></div>'+
     (confirm? ('<label class="field">原片片段 HTTPS 地址（可选）<input type="url" id="referenceVideoUrl" placeholder="填写云端可访问的当前片段地址"></label>')+'<p class="note">'+(mediaServices.video?'提交至已配置的视频服务，由供应商计费。参考图需使用真实生图返回的 HTTPS 链接。':'请先在右侧模型设置中配置视频服务。')+'</p><button id="confirmDemoVideo" class="primary">提交视频生成</button><p id="demoReferenceStatus" role="status"></p>':''));
-  const options=$('demoReferenceOptions');
-  const updateCount=()=>{
-    const checked=[...options.querySelectorAll('input:checked')];
-    $('referenceCount').textContent='已选 '+checked.length+' / '+limit+' 张参考图'+(checked.length===limit?'，取消一张即可替换。':'');
-    for(const input of options.querySelectorAll('[data-ready]'))input.disabled=!input.checked&&checked.length>=limit;
-    return checked;
-  };
-  updateCount();
-  options.onchange=()=>{
-    clip.referenceIds=updateCount().map(input=>input.value);
-    saveProject();
-  };
+  mountVideoReferencePicker(clip,$('videoReferencePicker'));
   if(confirm){
     $('referenceVideoUrl').value=selectedClip(currentEpisode()).referenceVideoUrl||'';
     $('confirmDemoVideo').onclick=generateDemoVideo;
@@ -1241,7 +1254,8 @@ async function generateDemoVideo(){
   const ordered=filmParts();
   const previous=ordered[ordered.findIndex(part=>part.clip===ep)-1];
   if(previous&&(!previous.ready||previous.clip.videoTask||previous.clip.videoJob)){$('demoReferenceStatus').textContent='请先完成上一段转绘。';return;}
-  const refs=selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
+  const mode=$('continuityMode')?.value;
+  const refs=mode==='frame'?[]:selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
   const submit=$('confirmDemoVideo'),status=$('demoReferenceStatus');
   ep.videoJob=true;
   submit.disabled=true;
@@ -1254,7 +1268,7 @@ async function generateDemoVideo(){
   try {
     let firstFrame,referenceVideo=link,videoPrompt=prompt;
     if(previous){
-      if($('continuityMode')?.value==='video'){
+      if(mode==='video'){
         referenceVideo=previous.url;
         const task=previous.clip.completedTask;
         if(task&&sameService(task.service,service)){
@@ -1272,7 +1286,11 @@ async function generateDemoVideo(){
       if(!before?.ready||before.clip.videoTask||before.clip.videoJob||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
       update(firstFrame?'正在提交首帧接续任务…':'正在提交上一段成片直链…');
     }
-    ep.referenceVideoUrl=link;
+    if(refs.length){
+      const bindings=selected.map((item,index)=>'图'+(index+1)+'对应'+item.parentElement.textContent.trim());
+      videoPrompt='参考图绑定：'+bindings.join('；')+'。保持角色身份、五官、发型和服装与对应参考图一致。\n'+videoPrompt;
+    }
+    if(!previous)ep.referenceVideoUrl=link;
     const id=await mediaProviders.submitVideo(service,videoPrompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),referenceVideo,firstFrame);
     ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};
     if(submit.isConnected)$('demoDialog').close();

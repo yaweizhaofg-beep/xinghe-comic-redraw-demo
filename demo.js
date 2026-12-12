@@ -119,25 +119,39 @@ function storeAssetImage(asset,type,url){
   syncLibraryImages();
 }
 function showAssetLibrary(type){
-  openDemoDialog(type+'资产库','<div id="libraryRows" class="stack"></div>');
-  const rows=[...assetLibrary.values()].filter(row=>row.type===type);
-  const list=$('libraryRows');
-  const add=document.createElement('button');
-  add.textContent='＋ 新建'+type;
-  add.onclick=()=>editLibraryAsset({id:crypto.randomUUID(),type,name:'',description:'',standalone:true});
-  list.append(add);
-  for(const row of rows){
-    const button=document.createElement('button');
-    const image=document.createElement('img');
-    image.width=80;image.alt='';if(row.url)image.src=row.url;
-    if(row.url)button.append(image);
-    button.append(document.createTextNode(' '+assetTitle(row)+' · 详情'));
-    button.onclick=()=>editLibraryAsset(row);
-    list.append(button);
-  }
+  openDemoDialog(type+'资产库','<div class="library-toolbar"><input type="search" aria-label="搜索资产" placeholder="搜索名称、别名或描述"><button type="button">＋ 新建'+type+'</button></div><div id="libraryRows"></div>');
+  const toolbar=$('demoModal').querySelector('.library-toolbar');
+  const search=toolbar.querySelector('input');
+  toolbar.querySelector('button').onclick=()=>editLibraryAsset({id:crypto.randomUUID(),type,name:'',description:'',standalone:true});
+  const render=()=>{
+    const list=$('libraryRows');
+    list.replaceChildren();
+    const term=search.value.trim().toLowerCase();
+    for(const row of assetLibrary.values()){
+      if(row.type!==type||![...identityKeys(row),row.description||''].join(' ').toLowerCase().includes(term))continue;
+      const button=document.createElement('button');
+      button.className='library-card';
+      const preview=document.createElement('span');
+      preview.className='library-preview';
+      preview.textContent='待生成主图';
+      if(row.url){
+        const image=new Image();image.alt=assetTitle(row);image.src=row.url;
+        preview.replaceChildren(image);
+      }
+      const title=document.createElement('strong');title.textContent=assetTitle(row);
+      const description=document.createElement('small');description.textContent=row.description;
+      button.append(preview,title,description);
+      button.onclick=()=>editLibraryAsset(row);
+      list.append(button);
+    }
+    if(!list.childElementCount)list.textContent=term?'没有匹配的资产':'暂无'+type+'资产';
+  };
+  search.oninput=render;
+  render();
 }
 function editLibraryAsset(row){
-  openDemoDialog(row.type+'资产详情','<form id="libForm" class="stack"><label>名称<input name="name" required></label><label>描述<textarea name="description" required></textarea></label><button value="save">保存</button><button value="generate">生成主图</button><p role="status"></p></form>');
+  openDemoDialog(row.type+'资产详情','<button type="button" id="libBack">‹ 返回资产库</button><form id="libForm" class="stack"><label>名称<input name="name" required></label><label>描述<textarea name="description" required></textarea></label><button value="save">保存</button><button value="generate">生成主图</button><p role="status"></p></form>');
+  $('libBack').onclick=()=>showAssetLibrary(row.type);
   const form=$('libForm');
   form.elements.namedItem('name').value=row.name;
   form.elements.description.value=row.description;

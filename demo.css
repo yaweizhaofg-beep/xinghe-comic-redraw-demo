@@ -19,3 +19,13 @@
 .model-choice { display:flex; align-items:center; gap:10px; min-width:0; min-height:34px; padding:6px 9px; text-align:left; color:var(--ink); }
 .model-choice span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .model-choice::after { content:""; flex:none; width:6px; height:6px; border-top:1px solid currentColor; border-right:1px solid currentColor; transform:rotate(45deg); }
+
+#demoDialog:has(.library-toolbar) { width:min(900px,92vw); }
+.library-toolbar { display:flex; gap:12px; margin:16px 0; }
+.library-toolbar input { flex:1; min-width:0; }
+#libraryRows { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr)); gap:12px; max-height:62vh; overflow:auto; }
+.library-card { display:grid; gap:8px; align-content:start; padding:10px; text-align:left; }
+.library-preview { display:grid; place-items:center; aspect-ratio:16/9; background:var(--screen); border-radius:6px; overflow:hidden; }
+.library-preview img { width:100%; height:100%; object-fit:contain; min-height:0; }
+.library-card small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#libBack { margin:0 0 12px; }

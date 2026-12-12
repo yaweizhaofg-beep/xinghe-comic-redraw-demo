@@ -449,8 +449,10 @@ function filmParts(){
   let previous=null;
   return episodes.flatMap((ep,i)=>ep.clips.map((clip,j)=>{
     const label='第 '+(i+1)+' 集 · 片段 '+(j+1);
-    const ready=Boolean(clip.videoUrl)&&(!previous||!clip.linkedFrom||(previous.ready&&clip.linkedFrom===previous.url));
-    const part={label,url:clip.videoUrl||'',ready,clip};
+    const url=clip.videoUrl||'';
+    const ready=Boolean(url);
+    const predecessorChanged=Boolean(url&&previous&&clip.linkedFrom&&clip.linkedFrom!==previous.url);
+    const part={label,url,ready,predecessorChanged,clip};
     previous=part;
     return part;
   }));
@@ -467,7 +469,7 @@ function renderFilm(){
   }
   $('filmParts').replaceChildren(...parts.map(part=>{
     const row=document.createElement('li');
-    row.textContent=part.label+' · '+(part.ready?'已就绪':part.url?'需按上一段尾帧重新生成':'等待生成转绘视频');
+    row.textContent=part.label+' · '+(part.ready?(part.predecessorChanged?'已有成片（上一段已切换版本）':'已就绪'):'等待生成转绘视频');
     return row;
   }));
   $('exportFilm').disabled=exportingFilm||!parts.length||parts.some(part=>!part.ready);
@@ -931,7 +933,7 @@ function referenceDialog(confirm){
     const canContinue=previous.ready&&!waiting&&!source.videoJob;
     const message=waiting?'正在等待视频任务 '+source.videoTask.id+' 的结果。':
       source.videoJob?'正在处理，请稍后再试。':previous.ready?'的转绘成片已就绪。':
-      previous.url?'的上游成片已更换，请先更新接续片段。':'尚无转绘视频，请先完成该片段。';
+      '尚无转绘视频，请先完成该片段。';
     openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label+' '+message)+'</p>'+
       (waiting?'<button id="queryPreviousVideo">查询上一段任务</button>':'')+
       '<button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');

@@ -111,8 +111,11 @@ const mediaProviders = (() => {
     throw Error('图片仍在生成，再次点击生成可继续查询原任务。');
   }
 
+  const maxVideoReferenceImages=9;
   async function submitVideo(service, prompt, ratio, references, duration, referenceVideo, firstFrame) {
-    const content = [{type:'text', text:prompt}, ...(firstFrame?[]:references).map(url=>({type:'image_url',role:'reference_image',image_url:{url}}))];
+    const images=firstFrame?[]:[...new Set(references.filter(Boolean))];
+    if(images.length>maxVideoReferenceImages)throw Error('每段视频最多支持 '+maxVideoReferenceImages+' 张参考图，请减少选择。');
+    const content = [{type:'text', text:prompt}, ...images.map(url=>({type:'image_url',role:'reference_image',image_url:{url}}))];
     if(firstFrame)content.push({type:'image_url',role:'first_frame',image_url:{url:firstFrame}});
     else if(referenceVideo)content.push({type:'video_url',role:'reference_video',video_url:{url:referenceVideo}});
     const payload = {model:service.model, content, ratio, duration};
@@ -133,5 +136,5 @@ const mediaProviders = (() => {
     if (['failed','expired','cancelled','canceled'].includes(result.status)) return {failed:true};
     return {};
   }
-  return {configure,catalog,image,submitVideo,queryVideo,httpsMedia};
+  return {maxVideoReferenceImages,configure,catalog,image,submitVideo,queryVideo,httpsMedia};
 })();

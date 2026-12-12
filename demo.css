@@ -34,3 +34,10 @@ button[aria-busy="true"]::before,.episode-working::after { content:""; display:i
 @keyframes task-turn { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { button[aria-busy="true"]::before,.episode-working::after { animation:none; } }
 .asset-task-status { display:block; padding:4px 12px 10px; overflow-wrap:anywhere; }
+
+@media(min-width:761px){ #work > #splitStage {grid-column:2 / 4;} }
+#splitStage {align-content:start;}
+#splitRun {justify-self:start;}
+#splitList {margin:0;padding-left:0;list-style:none;display:grid;gap:6px;}
+#splitList button {width:100%;text-align:left;font-variant-numeric:tabular-nums;}
+#splitPreview {width:100%;object-fit:contain;background:var(--screen);}

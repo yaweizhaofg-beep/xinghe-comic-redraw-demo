@@ -6,19 +6,21 @@
   <title>映次 · 漫剧转绘导演台</title>
   <meta name="description" content="上传原片，解析视听内容，生成角色、场景、道具及转绘视频。">
   <link rel="stylesheet" href="style.css?v=studio-11">
-  <link rel="stylesheet" href="demo.css?v=studio-19">
+  <link rel="stylesheet" href="demo.css?v=studio-20">
   <script src="media-providers.js?v=studio-19" defer></script>
   <script src="project-store.js" defer></script>
   <script src="asset-references.js" defer></script>
-  <script src="demo.js?v=studio-27" defer></script>
+  <script src="split.js?v=1" defer></script>
+  <script src="demo.js?v=studio-28" defer></script>
 </head>
 <body>
 <header>
   <div class="brand"><span class="brand-logo" role="img" aria-label="星核耀火"></span><small>/ 漫剧转绘</small></div>
   <nav id="steps" aria-label="转绘步骤">
-    <button type="button" data-step="0" class="current" aria-current="step"><i>1</i> 原片输入</button>
-    <button type="button" data-step="1" disabled><i>2</i> 资产确认</button>
-    <button type="button" data-step="2" disabled><i>3</i> 片段编辑</button>
+    <button type="button" data-step="-1" class="current" aria-current="step"><i>1</i> 切分集</button>
+    <button type="button" data-step="0"><i>2</i> 原片输入</button>
+    <button type="button" data-step="1" disabled><i>3</i> 资产确认</button>
+    <button type="button" data-step="2" disabled><i>4</i> 片段编辑</button>
   </nav>
   <div class="actions"><span id="navigation"><button id="back" hidden>上一步</button><button id="next" class="primary" disabled>下一步</button></span></div>
 </header>
@@ -30,6 +32,14 @@
     <h3 id="clipListTitle" hidden>片段</h3><select id="clipListItem" aria-label="当前片段" hidden></select>
   </aside>
 
+  <section class="stage stack" id="splitStage" hidden>
+    <h2>切分集</h2>
+    <label class="field">选择完整原片<input id="splitFile" type="file" accept="video/*,.mp4,.mov,.webm"></label>
+    <small>每集约 15 秒，优先在镜头切换和声音停顿处切分。</small>
+    <button id="splitRun" type="button" class="primary" disabled>一键切分</button>
+    <small id="splitStatus" role="status"></small><ol id="splitList"></ol>
+    <video id="splitPreview" controls playsinline hidden style="max-width:100%;max-height:36vh"></video>
+  </section>
   <section class="stage stack" id="source">
     <div class="line"><h2>原片输入</h2><button data-demo-tool="upload">上传视频</button></div>
     <label class="field"><input id="projectName" aria-label="作品名称" placeholder="作品名称"></label>

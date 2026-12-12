@@ -224,6 +224,52 @@ const restoreModelSettings={};
 let storageReady=false;
 let saveQueue=Promise.resolve();
 let saveRevision=0;
+let splitDraft=[],splitBusy=false,splitName='',splitPreviewUrl='';
+function clearSplitPreview(){
+  const video=$('splitPreview');video.pause();video.removeAttribute('src');video.load();video.hidden=true;
+  if(splitPreviewUrl)URL.revokeObjectURL(splitPreviewUrl);
+  splitPreviewUrl='';
+}
+function renderSplit(){
+  $('splitList').replaceChildren(...splitDraft.map((part,index)=>{
+    const li=document.createElement('li'),button=document.createElement('button');
+    button.textContent='第 '+(index+1)+' 集　'+part.start.toFixed(2)+' – '+part.end.toFixed(2)+' 秒';
+    button.onclick=()=>{clearSplitPreview();splitPreviewUrl=URL.createObjectURL(part.file);$('splitPreview').src=splitPreviewUrl;$('splitPreview').hidden=false;};
+    li.append(button);return li;
+  }));
+  $('splitFile').disabled=splitBusy;
+  $('splitRun').disabled=splitBusy||!$('splitFile').files.length;
+  $('next').disabled=splitBusy||(!splitDraft.length&&!episodes.length);
+}
+$('splitFile').onchange=()=>{clearSplitPreview();splitDraft=[];splitName='';$('splitStatus').textContent='';renderSplit();saveProject();};
+$('splitRun').onclick=async()=>{
+  if(splitBusy)return;
+  const file=$('splitFile').files[0];if(!file)return;
+  splitBusy=true;renderSplit();
+  const url=URL.createObjectURL(file);
+  try{
+    $('splitStatus').textContent='正在读取原片并加载切分组件…';
+    const duration=await readVideoDuration(url);
+    if(!Number.isFinite(duration)||duration<=0)throw Error('未能读取有效的视频时长。');
+    splitDraft=await splitVideoFile(file,duration,message=>$('splitStatus').textContent=message);
+    splitName=file.name.replace(/\.[^.]+$/,'');
+    $('splitStatus').textContent='已按原片顺序切好 '+splitDraft.length+' 集。点击下一步进入原片输入。';
+    await saveProject();
+  }catch(error){$('splitStatus').textContent=error.message;}
+  finally{URL.revokeObjectURL(url);splitBusy=false;if(state.step===-1)renderSplit();}
+};
+function acceptSplit(){
+  if(splitBusy)return;
+  if(!splitDraft.length){showStep(0);return;}
+  const first=episodes.length;
+  for(const part of splitDraft){
+    const source={title:part.file.name.slice(0,-4),characters:[],scenes:[],objects:[],shots:[],audio_cues:[]};
+    episodes.push(makeEpisode(source,part.file,URL.createObjectURL(part.file),part.end-part.start));
+  }
+  splitDraft=[];clearSplitPreview();$('splitFile').value='';$('splitStatus').textContent='';
+  if(!$('projectName').value.trim())$('projectName').value=splitName;
+  splitName='';$('projectName').oninput();showEpisode(first);
+}
 
 function publicService(service){
   return service && {endpoint:String(service.endpoint),model:service.model,route:service.route};
@@ -239,6 +285,7 @@ function saveProject(){
   $('saveState').textContent='正在保存…';
   const assets=new Set(episodes.flatMap(ep=>ep.analysis?episodeAssets(ep.analysis).map(asset=>asset.id):[]));
   const saved={
+    splitDraft,splitName,
     fields:Object.fromEntries(projectFields.map(id=>[id,$(id).value])),
     state:{...state},
     modelDrafts:{...modelDrafts},
@@ -271,11 +318,12 @@ async function restoreProject(){
   try{
     const saved=await projectStore.load();
     if(!saved){
-      showEpisode(0);
+      showEpisode(0);showStep(-1);
       storageReady=true;
       $('saveState').textContent='更改会自动保存到此浏览器';
       return;
     }
+    splitDraft=saved.splitDraft||[];splitName=saved.splitName||'';
     for(const id of projectFields)if(saved.fields?.[id]!=null)$(id).value=saved.fields[id];
     for(const [kind,draft] of Object.entries(saved.modelDrafts||{})){
       if(Object.hasOwn(restoreModelSettings,kind))restoreModelSettings[kind](draft);
@@ -299,7 +347,7 @@ async function restoreProject(){
     $('projectName').oninput();
     showEpisode(Math.min(saved.state?.episode||0,Math.max(episodes.length-1,0)));
     if(Object.hasOwn(assetKeys,saved.state?.type))state.type=saved.state.type;
-    showStep(Math.min(saved.state?.step||0,currentEpisode()?.unlocked||0));
+    showStep(episodes.length?Math.min(saved.state?.step||0,currentEpisode()?.unlocked||0):-1);
     storageReady=true;
     $('saveState').textContent='已从此浏览器恢复工程';
   }catch{
@@ -311,24 +359,28 @@ async function restoreProject(){
 
 function showStep(step) {
   const ep = currentEpisode();
-  if (step < 0 || step > (ep?.unlocked??0)) return;
+  if (step < -1 || step > (ep?.unlocked??0)) return;
   if(step!==0)$('sourceUpload').pause();
   if(step!==2){$('originalUpload').pause();$('generatedVideo').pause();}
+  if(state.step===-1&&step!==-1)clearSplitPreview();
+  $('splitStage').hidden=step!==-1;
   state.step = step;
   viewNames.forEach((name, i) => { $(name).hidden = i !== step; });
-  stepButtons.forEach((button, i) => {
+  stepButtons.forEach(button => {
+    const i=Number(button.dataset.step);
     button.disabled = i > (ep?.unlocked??0);
     button.classList.toggle('current',i===step);
     if (i === step) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   });
-  $('back').hidden = step === 0;
+  $('back').hidden = step === -1;
   $('next').hidden = step === 2;
   $('next').disabled = !ep||ep.unlocked <= step;
   $('next').textContent=step===1?'下一步 · 准备对白':'下一步';
   $('worksSettings').hidden=step!==0;
   $('clipSettings').hidden=step!==2;
   $('clipListTitle').hidden=$('clipListItem').hidden=step!==2;
+  if(step===-1)renderSplit();
   if (step === 1) showAsset();
   if (step === 2) {
     const clip=selectedClip(ep);
@@ -733,9 +785,13 @@ function previewVideo() {
   $('demoHistory').textContent=url?'供应商视频 · 生成完成':ep.videoTask?'已提交任务 '+ep.videoTask.id:'尚无版本';
 }
 
-stepButtons.forEach(button => button.addEventListener('click', () => showStep(Number(button.dataset.step))));
+stepButtons.forEach(button => button.addEventListener('click', () => {
+  const step=Number(button.dataset.step);
+  if(state.step===-1&&step===0&&splitDraft.length)acceptSplit();
+  else showStep(step);
+}));
 filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); saveProject(); }));
-$('next').onclick = () => showStep(state.step + 1);
+$('next').onclick = () => state.step===-1?acceptSplit():showStep(state.step + 1);
 $('back').onclick = () => showStep(state.step - 1);
 $('parse').onclick = async () => {
   const service = textService;

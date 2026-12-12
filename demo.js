@@ -286,9 +286,9 @@ function saveProject(){
     library:[...assetLibrary.values()],
     episodes:episodes.map(({source,file,duration,analysis,unlocked,clipIndex,clips})=>({
       source,file,duration,analysis,unlocked,clipIndex,
-      clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl})=>({
-        start,end,prompt,videoUrl,video,videoMessage,referenceVideoUrl,
-        videoTask:videoTask&&{id:videoTask.id,service:publicService(videoTask.service)}
+      clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl,linkedFrom})=>({
+        start,end,prompt,videoUrl,video,videoMessage,referenceVideoUrl,linkedFrom,
+        videoTask:videoTask&&{id:videoTask.id,linkedFrom:videoTask.linkedFrom,service:publicService(videoTask.service)}
       }))
     })),
     images:[...generatedPictures].filter(([id])=>assets.has(id)),
@@ -353,13 +353,18 @@ async function restoreProject(){
 
 let exportingFilm=false, filmSignature='',filmUrl='';
 function filmParts(){
-  return episodes.flatMap((ep,i)=>ep.clips.map((clip,j)=>({
-    label:'第 '+(i+1)+' 集 · 片段 '+(j+1),url:clip.videoUrl||''
-  })));
+  let previous=null;
+  return episodes.flatMap((ep,i)=>ep.clips.map((clip,j)=>{
+    const label='第 '+(i+1)+' 集 · 片段 '+(j+1);
+    const ready=Boolean(clip.videoUrl)&&(!previous||(previous.ready&&clip.linkedFrom===previous.url));
+    const part={label,url:clip.videoUrl||'',ready,clip};
+    previous=part;
+    return part;
+  }));
 }
 function renderFilm(){
   const parts=filmParts();
-  const signature=JSON.stringify(parts);
+  const signature=JSON.stringify(parts.map(({url,ready})=>[url,ready]));
   if(filmSignature!==signature){
     filmSignature=signature;
     if(filmUrl)URL.revokeObjectURL(filmUrl);
@@ -369,21 +374,21 @@ function renderFilm(){
   }
   $('filmParts').replaceChildren(...parts.map(part=>{
     const row=document.createElement('li');
-    row.textContent=part.label+' · '+(part.url?'已就绪':'等待生成转绘视频');
+    row.textContent=part.label+' · '+(part.ready?'已就绪':part.url?'需按上一段尾帧重新生成':'等待生成转绘视频');
     return row;
   }));
-  $('exportFilm').disabled=exportingFilm||!parts.length||parts.some(part=>!part.url);
+  $('exportFilm').disabled=exportingFilm||!parts.length||parts.some(part=>!part.ready);
 }
 $('exportFilm').onclick=async()=>{
   if(exportingFilm)return;
   const parts=filmParts();
-  if(!parts.length||parts.some(part=>!part.url))return;
+  if(!parts.length||parts.some(part=>!part.ready))return;
   exportingFilm=true;
   renderFilm();
   $('filmStatus').textContent='正在准备导出…';
   try{
-    const blob=await assembleFilm(parts,msg=>{$('filmStatus').textContent=msg;});
-    if(JSON.stringify(parts)!==JSON.stringify(filmParts()))throw Error('剧集已变动，请重新导出。');
+    const blob=await assembleFilm(parts.map(({url,label})=>({url,label})),msg=>{$('filmStatus').textContent=msg;});
+    if(JSON.stringify(parts.map(({url,ready})=>[url,ready]))!==JSON.stringify(filmParts().map(({url,ready})=>[url,ready])))throw Error('剧集已变动，请重新导出。');
     if(filmUrl)URL.revokeObjectURL(filmUrl);
     filmUrl=URL.createObjectURL(blob);
     const link=$('filmDownload');
@@ -711,6 +716,15 @@ function referenceOptions(){
     items.map(asset=>({type,asset,ready:Boolean(mediaProviders.httpsMedia(generatedPictures.get(asset.id)))})));
 }
 function referenceDialog(confirm){
+  const ordered=filmParts();
+  const active=currentEpisode();
+  const previous=active&&ordered[ordered.findIndex(part=>part.clip===selectedClip(active))-1];
+  if(confirm&&previous){
+    openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label)+(previous.ready?'的转绘尾帧将作为本段首帧。':'尚未就绪，请先完成该段并刷新任务。')+'</p><button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');
+    $('confirmDemoVideo').disabled=!previous.ready;
+    $('confirmDemoVideo').onclick=generateDemoVideo;
+    return;
+  }
   const choices=referenceOptions().map(({type,asset,ready})=>
     '<label class="ref"><input type="checkbox" value="'+asset.id+'" '+(ready?'checked':'disabled')+'> '+type+' · '+safeHtml(assetTitle(asset))+(ready?'':' · 待生成')+'</label>').join('');
   openDemoDialog(confirm?'提交视频转绘':'参考素材','<div class="stack" id="demoReferenceOptions">'+choices+'</div>'+
@@ -986,12 +1000,15 @@ async function generateDemoVideo(){
     $('demoReferenceStatus').textContent = '请先填写视频提示词。';
     return;
   }
-  const selected=[...$('demoReferenceOptions').querySelectorAll('input:checked:not(:disabled)')];
+  const selected=[...document.querySelectorAll('#demoReferenceOptions input:checked:not(:disabled)')];
   const episode=currentEpisode(),ep=selectedClip(episode),service=mediaServices.video;
   if(!service){$('demoReferenceStatus').textContent='请先配置视频模型。';return;}
   const link=$('referenceVideoUrl')?.value.trim()||'';
   if(link&&!mediaProviders.httpsMedia(link)){$('demoReferenceStatus').textContent='原片参考地址必须是 HTTPS。';return;}
   if(ep.videoJob||ep.videoTask)return;
+  const ordered=filmParts();
+  const previous=ordered[ordered.findIndex(part=>part.clip===ep)-1];
+  if(previous&&!previous.ready){$('demoReferenceStatus').textContent='请先完成上一段转绘。';return;}
   const refs=selected.map(item=>mediaProviders.httpsMedia(generatedPictures.get(item.value)));
   ep.videoJob=true;
   $('generateVideo').disabled=true;
@@ -1002,9 +1019,18 @@ async function generateDemoVideo(){
   };
   update('正在提交视频任务…');
   try {
+    let firstFrame;
+    if(previous){
+      update('正在提取'+previous.label+'的尾帧…');
+      firstFrame=await firstFrameFor(service,previous.url);
+      const fresh=filmParts();
+      const before=fresh[fresh.findIndex(part=>part.clip===ep)-1];
+      if(!before?.ready||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
+      update('正在提交首帧接续任务…');
+    }
     ep.referenceVideoUrl=link;
-    const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),link);
-    ep.videoTask={id,service:publicService(service)};
+    const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),link,firstFrame);
+    ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};
     update('已提交任务 '+id+'，点击「刷新任务」查询结果。');
   } catch(error) {
     update(error.message);
@@ -1356,7 +1382,7 @@ $('refreshDemo').onclick=async()=>{
     if(result.url || result.failed) {
       ep.videoTask=null;
       ep.videoMessage=result.failed?'视频任务失败，请在供应商后台核对任务 '+task.id+'。':'新片已生成，可播放对照。';
-      if(result.url){ep.videoUrl=result.url;ep.video=true;}
+      if(result.url){ep.videoUrl=result.url;ep.video=true;ep.linkedFrom=task.linkedFrom;}
     }
   }catch(error){ep.videoMessage=error.message;}
   finally {

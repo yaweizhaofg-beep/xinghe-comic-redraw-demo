@@ -633,8 +633,30 @@ function highlightPrompt(){
     .replace(/@[\p{L}\p{N}_-]+/gu,'<mark>$&</mark>')+'\n';
 }
 function renderVideoReferences(){
-  $('videoReferences').innerHTML='<button class="ref-add" data-demo-tool="refs">＋</button>'+
-    referenceOptions().map(({asset,ready})=>'<div class="ref-tile"><small>'+assetTitle(asset)+(ready?'':' · 待生成')+'</small></div>').join('');
+  const container=$('videoReferences');
+  const add=document.createElement('button');
+  add.className='ref-add';
+  add.dataset.demoTool='refs';
+  add.textContent='＋ 选择参考素材';
+  container.replaceChildren(add);
+  for(const {asset,type,ready} of referenceOptions()){
+    const tile=document.createElement('div');
+    tile.className='ref-tile';
+    const name=document.createElement('span');
+    name.textContent=assetTitle(asset);
+    const detail=document.createElement('small');
+    const url=generatedPictures.get(asset.id);
+    detail.textContent=type+(ready?'':url?' · 仅本地预览':' · 待生成');
+    if(url){
+      const image=document.createElement('img');
+      image.alt='';
+      image.onerror=()=>{image.remove();detail.textContent=type+' · 预览暂不可用';};
+      image.src=url;
+      tile.append(image);
+    }
+    tile.append(name,detail);
+    container.append(tile);
+  }
 }
 function referenceOptions(){
   const ep=currentEpisode();

@@ -41,3 +41,22 @@ button[aria-busy="true"]::before,.episode-working::after { content:""; display:i
 #openSplit,#splitRun,#splitNext {justify-self:start;}
 #splitDialog {width:min(520px,92vw);}
 #splitDialog .close {float:right;}
+
+#videoReferences {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 8px;
+  align-items: start;
+}
+#videoReferences .ref-add { grid-column: 1 / -1; width: 100%; min-height: 36px; font-size: 13px; }
+#videoReferences .ref-tile {
+  display: grid;
+  gap: 4px;
+  width: auto;
+  min-width: 0;
+  padding: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#videoReferences .ref-tile img { height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
+#videoReferences .ref-tile small { white-space: normal; color: var(--soft); }

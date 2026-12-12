@@ -69,3 +69,6 @@ button[aria-busy="true"]::before,.episode-working::after { content:""; display:i
 
 .video-history { display: flex; gap: 8px; flex-wrap: wrap; }
 .video-history button[aria-pressed="true"] { border-color: var(--hot); }
+
+.binding-preview { width: 52px; height: 42px; object-fit: contain; border-radius: 4px; }
+.binding-number { color: var(--hot); white-space: nowrap; }

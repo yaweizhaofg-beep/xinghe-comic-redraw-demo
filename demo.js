@@ -835,7 +835,7 @@ function mountVideoReferencePicker(clip,panel){
     if(!groups.has(key))groups.set(key,{ids:[],names:[],ready});
     const group=groups.get(key);
     group.ids.push(asset.id);
-    group.names.push(type+' · '+assetTitle(asset));
+    group.names.push(type+' · '+assetTitle(asset)+(type==='角色'&&asset.name!==assetTitle(asset)?'（'+asset.name+'）':''));
   }
   let count=0;
   const choices=[...groups.values()].map(({ids,names,ready})=>{
@@ -845,10 +845,24 @@ function mountVideoReferencePicker(clip,panel){
   }).join('');
   panel.innerHTML='<p id="referenceCount" role="status"></p><div class="stack" id="demoReferenceOptions">'+choices+'</div>';
   const options=$('demoReferenceOptions');
+  for(const input of options.querySelectorAll('[data-ready]')){
+    const preview=new Image();
+    preview.className='binding-preview';
+    preview.alt='';
+    preview.src=generatedPictures.get(input.value);
+    input.after(preview);
+    const number=document.createElement('span');
+    number.className='binding-number';
+    preview.after(number);
+  }
   const updateCount=()=>{
     const checked=[...options.querySelectorAll('input:checked')];
     $('referenceCount').textContent='已选 '+checked.length+' / '+limit+' 张参考图'+(checked.length===limit?'，取消一张即可替换。':'');
-    for(const input of options.querySelectorAll('[data-ready]'))input.disabled=!input.checked&&checked.length>=limit;
+    for(const input of options.querySelectorAll('[data-ready]')){
+      input.disabled=!input.checked&&checked.length>=limit;
+      const index=checked.indexOf(input);
+      input.parentElement.querySelector('.binding-number').textContent=index<0?'':'图片'+(index+1);
+    }
     return checked;
   };
   updateCount();
@@ -1239,6 +1253,39 @@ async function generateAssetImages(singleAsset){
   }
 };
 $('generateVideo').onclick = () => referenceDialog(true);
+function bindVideoReferences(prompt,urls){
+  const options=referenceOptions().filter(({ready})=>ready);
+  const references=urls.map((url,index)=>({
+    label:'图片'+(index+1),
+    assets:options.filter(({asset})=>generatedPictures.get(asset.id)===url)
+  }));
+  const roleLabels=new Map();
+  const ambiguousNames=new Set();
+  for(const {label,assets} of references){
+    for(const {asset,type} of assets){
+      if(type!=='角色')continue;
+      const names=[asset.name,asset.englishName,...(asset.aliases||[])];
+      for(const name of names.filter(name=>typeof name==='string'&&name.trim().length>=2)){
+        if(roleLabels.has(name)&&roleLabels.get(name)!==label)ambiguousNames.add(name);
+        else roleLabels.set(name,label);
+      }
+    }
+  }
+  for(const name of ambiguousNames)roleLabels.delete(name);
+  const names=[...roleLabels.keys()].sort((a,b)=>b.length-a.length);
+  if(names.length){
+    const escaped=names.map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    const pattern=new RegExp(escaped.join('|'),'gu');
+    prompt=prompt.split('\n').map(line=>{
+      const dialogue=line.indexOf(' · ');
+      const end=line.startsWith('对白：')&&dialogue>=0?dialogue:line.length;
+      return line.slice(0,end).replace(pattern,name=>name+'（'+roleLabels.get(name)+'）')+line.slice(end);
+    }).join('\n');
+  }
+  const bindings=references.map(({label,assets})=>label+'对应'+assets.map(({type,asset})=>
+    type+'「'+[...new Set([asset.name,assetTitle(asset)])].join(' / ')+'」').join('、'));
+  return '参考素材对应关系：'+bindings.join('；')+'。每个角色的身份、脸型、肤色、发色、发型和服装以对应图片为准，跨镜头保持一致。\n'+prompt;
+}
 async function generateDemoVideo(){
   const prompt=$('prompt').value.trim();
   if (!prompt) {
@@ -1276,7 +1323,7 @@ async function generateDemoVideo(){
           const result=await mediaProviders.queryVideo(service,task.id).catch(()=>null);
           referenceVideo=result?.url||referenceVideo;
         }
-        videoPrompt='参考视频是上一段已完成的成片。从它的最后一个画面继续动作，保持人物、站位和镜头连续，只生成以下新片段。\n'+prompt;
+        videoPrompt='视频1是上一段已完成的成片。参考结尾的动作、站位和镜头衔接，只生成以下新片段。角色外观优先使用各自对应的参考图片。\n'+prompt;
       }else{
         update('正在提取'+previous.label+'的尾帧…');
         firstFrame=await preparePreviousFrame(previous,service,update);
@@ -1286,10 +1333,7 @@ async function generateDemoVideo(){
       if(!before?.ready||before.clip.videoTask||before.clip.videoJob||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
       update(firstFrame?'正在提交首帧接续任务…':'正在提交上一段成片直链…');
     }
-    if(refs.length){
-      const bindings=selected.map((item,index)=>'图'+(index+1)+'对应'+item.parentElement.textContent.trim());
-      videoPrompt='参考图绑定：'+bindings.join('；')+'。保持角色身份、五官、发型和服装与对应参考图一致。\n'+videoPrompt;
-    }
+    if(refs.length)videoPrompt=bindVideoReferences(videoPrompt,refs);
     if(!previous)ep.referenceVideoUrl=link;
     const id=await mediaProviders.submitVideo(service,videoPrompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),referenceVideo,firstFrame);
     ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};

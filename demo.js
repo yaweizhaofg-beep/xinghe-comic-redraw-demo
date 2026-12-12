@@ -217,7 +217,7 @@ const currentEpisode = () => episodes[state.episode];
 const episodeAssets = source => [...source.characters,...source.scenes,...source.objects];
 const assetTitle = asset => asset.englishName||asset.name;
 let textService = null;
-const viewNames = ['source', 'assets', 'editor'];
+const viewNames = ['source', 'assets', 'editor', 'film'];
 const projectFields=['projectName','language','style','imageRatio','videoRatio'];
 const modelDrafts={};
 const restoreModelSettings={};
@@ -341,7 +341,7 @@ async function restoreProject(){
     $('projectName').oninput();
     showEpisode(Math.min(saved.state?.episode||0,Math.max(episodes.length-1,0)));
     if(Object.hasOwn(assetKeys,saved.state?.type))state.type=saved.state.type;
-    showStep(episodes.length?Math.min(saved.state?.step||0,currentEpisode()?.unlocked||0):-1);
+    showStep(episodes.length?(saved.state?.step===3?3:Math.min(saved.state?.step||0,currentEpisode()?.unlocked||0)):-1);
     storageReady=true;
     $('saveState').textContent='已从此浏览器恢复工程';
   }catch{
@@ -351,9 +351,53 @@ async function restoreProject(){
   }
 }
 
+let exportingFilm=false, filmSignature='',filmUrl='';
+function filmParts(){
+  return episodes.flatMap((ep,i)=>ep.clips.map((clip,j)=>({
+    label:'第 '+(i+1)+' 集 · 片段 '+(j+1),url:clip.videoUrl||''
+  })));
+}
+function renderFilm(){
+  const parts=filmParts();
+  const signature=JSON.stringify(parts);
+  if(filmSignature!==signature){
+    filmSignature=signature;
+    if(filmUrl)URL.revokeObjectURL(filmUrl);
+    filmUrl='';
+    $('filmDownload').hidden=true;
+    $('filmStatus').textContent='';
+  }
+  $('filmParts').replaceChildren(...parts.map(part=>{
+    const row=document.createElement('li');
+    row.textContent=part.label+' · '+(part.url?'已就绪':'等待生成转绘视频');
+    return row;
+  }));
+  $('exportFilm').disabled=exportingFilm||!parts.length||parts.some(part=>!part.url);
+}
+$('exportFilm').onclick=async()=>{
+  if(exportingFilm)return;
+  const parts=filmParts();
+  if(!parts.length||parts.some(part=>!part.url))return;
+  exportingFilm=true;
+  renderFilm();
+  $('filmStatus').textContent='正在准备导出…';
+  try{
+    const blob=await assembleFilm(parts,msg=>{$('filmStatus').textContent=msg;});
+    if(JSON.stringify(parts)!==JSON.stringify(filmParts()))throw Error('剧集已变动，请重新导出。');
+    if(filmUrl)URL.revokeObjectURL(filmUrl);
+    filmUrl=URL.createObjectURL(blob);
+    const link=$('filmDownload');
+    link.href=filmUrl;
+    link.download=($('projectName').value.trim()||'转绘成片')+'.mp4';
+    link.hidden=false;
+    link.click();
+    $('filmStatus').textContent='成片已就绪，可再次下载。';
+  }catch(error){$('filmStatus').textContent=error.message;}
+  finally{exportingFilm=false;renderFilm();}
+};
 function showStep(step) {
   const ep = currentEpisode();
-  if (step < -1 || step > (ep?.unlocked??0)) return;
+  if (step < -1 || (step===3?!episodes.length:step > (ep?.unlocked??0))) return;
   if(step!==0)$('sourceUpload').pause();
   if(step!==2){$('originalUpload').pause();$('generatedVideo').pause();}
   if(step!==-1&&$('splitDialog').open)$('splitDialog').close();
@@ -362,18 +406,19 @@ function showStep(step) {
   viewNames.forEach((name, i) => { $(name).hidden = i !== step; });
   stepButtons.forEach(button => {
     const i=Number(button.dataset.step);
-    button.disabled = i > (ep?.unlocked??0);
+    button.disabled = i===3?!episodes.length:i > (ep?.unlocked??0);
     button.classList.toggle('current',i===step);
     if (i === step) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   });
   $('back').hidden = step === -1;
-  $('next').hidden = step === 2;
-  $('next').disabled = !ep||ep.unlocked <= step;
+  $('next').hidden = step === 3;
+  $('next').disabled = !ep||(step!==2&&ep.unlocked <= step);
   $('next').textContent=step===1?'下一步 · 准备对白':'下一步';
   $('worksSettings').hidden=step!==0;
   $('clipSettings').hidden=step!==2;
   $('clipListTitle').hidden=$('clipListItem').hidden=step!==2;
+  if(step===3)renderFilm();
   if(step===-1)renderSplit();
   if (step === 1) showAsset();
   if (step === 2) {
@@ -808,7 +853,7 @@ stepButtons.forEach(button => button.addEventListener('click', () => {
 }));
 filters.forEach(button => button.addEventListener('click', () => { state.type = button.dataset.type; showAsset(); saveProject(); }));
 $('next').onclick = () => state.step===-1?acceptSplit():showStep(state.step + 1);
-$('back').onclick = () => showStep(state.step - 1);
+$('back').onclick = () => showStep(state.step===3?currentEpisode().unlocked:state.step-1);
 $('parse').onclick = async () => {
   const service = textService;
   const ep=currentEpisode();
@@ -964,7 +1009,7 @@ async function generateDemoVideo(){
   } catch(error) {
     update(error.message);
   } finally {
-    ep.videoJob=false;syncEpisodeList();
+    ep.videoJob=false;syncEpisodeList();if(state.step===3)renderFilm();
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
     saveProject();
   }
@@ -1315,7 +1360,7 @@ $('refreshDemo').onclick=async()=>{
     }
   }catch(error){ep.videoMessage=error.message;}
   finally {
-    ep.videoJob=false;syncEpisodeList();
+    ep.videoJob=false;syncEpisodeList();if(state.step===3)renderFilm();
     if(currentEpisode()&&ep===selectedClip(currentEpisode()))previewVideo();
     saveProject();
   }

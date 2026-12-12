@@ -11,7 +11,8 @@
   <script src="project-store.js" defer></script>
   <script src="asset-references.js" defer></script>
   <script src="split.js?v=2" defer></script>
-  <script src="demo.js?v=studio-30" defer></script>
+  <script src="export.js?v=1" defer></script>
+  <script src="demo.js?v=studio-31" defer></script>
 </head>
 <body>
 <header>
@@ -21,6 +22,7 @@
     <button type="button" data-step="0"><i>2</i> 原片输入</button>
     <button type="button" data-step="1" disabled><i>3</i> 资产确认</button>
     <button type="button" data-step="2" disabled><i>4</i> 片段编辑</button>
+    <button type="button" data-step="3" disabled><i>5</i> 合成导出</button>
   </nav>
   <div class="actions"><span id="navigation"><button id="back" hidden>上一步</button><button id="next" class="primary" disabled>下一步</button></span></div>
 </header>
@@ -36,6 +38,14 @@
     <h2>切分原片</h2>
     <button type="button" class="primary" id="openSplit">上传完整原片</button>
     <small id="splitSummary" role="status"></small>
+  </section>
+  <section class="stage stack asset-stage" id="film" hidden>
+    <h2>合成导出</h2>
+    <p>按剧集和片段顺序拼接转绘视频。</p>
+    <ul id="filmParts"></ul>
+    <button type="button" class="primary" id="exportFilm">拼接并导出 MP4</button>
+    <small id="filmStatus" role="status"></small>
+    <a id="filmDownload" hidden>下载成片</a>
   </section>
   <section class="stage stack" id="source">
     <div class="line"><h2>原片输入</h2><button data-demo-tool="upload">上传视频</button></div>

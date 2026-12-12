@@ -74,6 +74,109 @@ function confirmEpisodeRemoval(episode){
 const state = {step:0, episode:0, type:'角色'};
 const generatedPictures = new Map();
 const pendingPictures = new Map();
+const assetLibrary=new Map();
+function identityKeys(asset){
+  return [asset.name,asset.englishName,...(Array.isArray(asset.aliases)?asset.aliases:[])].filter(Boolean)
+    .map(name=>name.normalize('NFKC').trim().toLowerCase());
+}
+function reusableAsset(asset,type){
+  const entries=[...assetLibrary.values()].filter(row=>row.type===type&&row.url&&!row.standalone);
+  const explicit=entries.find(row=>row.id===asset.libraryId);
+  if(explicit)return explicit;
+  const keys=identityKeys(asset);
+  const generic=/^(?:我|他|她|你|爸|妈|青年|男子|女子|少年|女孩|男孩|young man|man|woman|girl|boy|房间|室内|卧室)$/i;
+  const matches=entries.filter(row=>identityKeys(row).some(name=>keys.includes(name)&&(!generic.test(name)||asset.description===row.description)));
+  return matches.length===1?matches[0]:null;
+}
+function useLibraryImage(asset,row){
+  asset.libraryId=row.id;
+  if(row.englishName)asset.englishName=row.englishName;
+  generatedPictures.set(asset.id,row.url);
+}
+function syncLibraryImages(){
+  for(const ep of episodes){
+    if(!ep.analysis)continue;
+    for(const [type,group] of Object.entries(assetKeys)){
+      for(const asset of ep.analysis[group]){
+        if(pictureReady(asset)||pendingPictures.has(asset.id))continue;
+        const row=reusableAsset(asset,type);
+        if(row)useLibraryImage(asset,row);
+      }
+    }
+    if(episodeAssets(ep.analysis).every(pictureReady))ep.unlocked=2;
+  }
+}
+function storeAssetImage(asset,type,url){
+  const previous=assetLibrary.get(asset.libraryId);
+  const row={...asset,id:previous?.type===type?previous.id:asset.id,type,url};
+  assetLibrary.set(row.id,row);
+  useLibraryImage(asset,row);
+  for(const ep of episodes){
+    for(const other of ep.analysis?.[assetKeys[type]]||[]){
+      if(other.libraryId===row.id)useLibraryImage(other,row);
+    }
+  }
+  syncLibraryImages();
+}
+function showAssetLibrary(type){
+  openDemoDialog(type+'资产库','<div id="libraryRows" class="stack"></div>');
+  const rows=[...assetLibrary.values()].filter(row=>row.type===type);
+  const list=$('libraryRows');
+  const add=document.createElement('button');
+  add.textContent='＋ 新建'+type;
+  add.onclick=()=>editLibraryAsset({id:crypto.randomUUID(),type,name:'',description:'',standalone:true});
+  list.append(add);
+  for(const row of rows){
+    const button=document.createElement('button');
+    const image=document.createElement('img');
+    image.width=80;image.alt='';if(row.url)image.src=row.url;
+    if(row.url)button.append(image);
+    button.append(document.createTextNode(' '+assetTitle(row)+' · 详情'));
+    button.onclick=()=>editLibraryAsset(row);
+    list.append(button);
+  }
+}
+function editLibraryAsset(row){
+  openDemoDialog(row.type+'资产详情','<form id="libForm" class="stack"><label>名称<input name="name" required></label><label>描述<textarea name="description" required></textarea></label><button value="save">保存</button><button value="generate">生成主图</button><p role="status"></p></form>');
+  const form=$('libForm');
+  form.elements.namedItem('name').value=row.name;
+  form.elements.description.value=row.description;
+  if(row.url){
+    const image=document.createElement('img');
+    image.className='asset-image-preview';image.src=row.url;form.prepend(image);
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const status=form.querySelector('[role=status]');
+    if(assetBatchRunning){status.textContent='请等待当前图片任务完成。';return;}
+    row.name=form.elements.namedItem('name').value.trim();
+    row.description=form.elements.description.value.trim();
+    if(!row.name||!row.description)return;
+    assetLibrary.set(row.id,row);
+    if(event.submitter?.value!=='generate'){await saveProject();showAssetLibrary(row.type);return;}
+    saveProject();
+    const service=mediaServices.image;
+    if(!service){openModelSettings('image');return;}
+    assetBatchRunning=true;
+    try{
+      const ratio=$('imageRatio').value;
+      const task=row.task&&!row.task.terminal&&sameService(row.task.service,service)?row.task:{
+        order:crypto.randomUUID(),ratio,service:publicService(service),
+        prompt:assetImagePrompt(row,row.type,$('style').selectedOptions[0].textContent,ratio)};
+      row.task=task;
+      await saveProject();
+      status.textContent='正在生成主图…';
+      row.url=await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,message=>status.textContent=message);
+      delete row.task;
+      for(const ep of episodes)for(const asset of ep.analysis?.[assetKeys[row.type]]||[]){
+        if(asset.libraryId===row.id)useLibraryImage(asset,row);
+      }
+      syncLibraryImages();
+      if(form.isConnected&&$('demoDialog').open)editLibraryAsset(row);
+    }catch(error){status.textContent=error.message;}
+    finally{assetBatchRunning=false;await saveProject();if(state.step===1)showAsset();}
+  };
+}
 let assetBatchRunning=false;
 const mediaServices = {image:null, video:null};
 const pictureReady = asset => generatedPictures.has(asset.id);
@@ -106,6 +209,7 @@ function saveProject(){
     fields:Object.fromEntries(projectFields.map(id=>[id,$(id).value])),
     state:{...state},
     modelDrafts:{...modelDrafts},
+    library:[...assetLibrary.values()],
     episodes:episodes.map(({source,file,duration,analysis,unlocked,clipIndex,clips})=>({
       source,file,duration,analysis,unlocked,clipIndex,
       clips:clips.map(({start,end,prompt,videoUrl,video,videoMessage,videoTask,referenceVideoUrl})=>({
@@ -148,6 +252,17 @@ async function restoreProject(){
     for(const ep of saved.episodes||[]){
       episodes.push({...ep,url:URL.createObjectURL(ep.file),parsing:false,assetJob:false});
     }
+    for(const row of saved.library||[])assetLibrary.set(row.id,row);
+    for(const ep of episodes){
+      for(const [type,group] of Object.entries(assetKeys)){
+        for(const asset of ep.analysis?.[group]||[]){
+          if(!pictureReady(asset)||assetLibrary.has(asset.libraryId))continue;
+          asset.libraryId=asset.id;
+          assetLibrary.set(asset.id,{...asset,type,url:generatedPictures.get(asset.id)});
+        }
+      }
+    }
+    syncLibraryImages();
     $('projectName').oninput();
     showEpisode(Math.min(saved.state?.episode||0,Math.max(episodes.length-1,0)));
     if(Object.hasOwn(assetKeys,saved.state?.type))state.type=saved.state.type;
@@ -275,9 +390,15 @@ function renderAssetCard(ep,asset,type){
   const open=()=>openAssetOptions(ep,asset);
   details.onclick=thumb.onclick=options.onclick=open;
   zoom.onclick=()=>openAssetImage(assetTitle(asset),url);
-  remove.hidden=!character;
+  const generate=card.querySelector('[data-card-action="generate"]');
+  generate.disabled=assetBatchRunning;
+  generate.onclick=()=>generateAssetImages(asset);
+  card.oncontextmenu=event=>{event.preventDefault();open();};
+  remove.hidden=false;
+  remove.title='删除'+type;
+  remove.setAttribute('aria-label',remove.title);
   remove.disabled=ep.assetJob;
-  remove.onclick=()=>confirmAssetRemoval(ep,asset);
+  remove.onclick=()=>confirmAssetRemoval(ep,asset,type);
   if(url){
     image.alt=assetTitle(asset)+'主图';
     image.onload=()=>{image.hidden=false;placeholder.hidden=true;zoom.hidden=false;};
@@ -348,6 +469,13 @@ function openAssetOptions(ep,asset){
     '<label class="field">替换主图（HTTPS 地址）<input name="imageUrl" type="url"></label>'+
     '<button class="primary" type="submit">保存资产</button><p role="status"></p></form>');
   const form=$('assetOptionsForm');
+  const type=Object.keys(assetKeys).find(key=>ep.analysis[assetKeys[key]].includes(asset));
+  const select=document.createElement('select');
+  select.setAttribute('aria-label','引用资产库主图');
+  select.add(new Option('引用资产库主图',''));
+  for(const row of assetLibrary.values())if(row.type===type&&row.url)select.add(new Option(assetTitle(row),row.id));
+  form.prepend(select);
+  select.onchange=()=>{if(select.value)form.elements.imageUrl.value=mediaProviders.httpsMedia(assetLibrary.get(select.value).url);};
   form.elements.description.value=asset.description;
   form.elements.imageUrl.value=mediaProviders.httpsMedia(generatedPictures.get(asset.id));
   form.onsubmit=event=>{
@@ -359,12 +487,17 @@ function openAssetOptions(ep,asset){
       form.querySelector('[role="status"]').textContent='请输入有效的 HTTPS 图片地址。';
       return;
     }
-    if(url&&ep.assetJob){
+    if((url||select.value)&&(assetBatchRunning||ep.assetJob)){
       form.querySelector('[role="status"]').textContent='本集正在生成图片，完成后可替换主图。';
       return;
     }
     asset.description=description;
-    if(url)generatedPictures.set(asset.id,url);
+    const row=assetLibrary.get(select.value);
+    if(row&&(!url||url===row.url)){
+      useLibraryImage(asset,row);
+      pendingPictures.delete(asset.id);
+    }
+    else if(url&&url!==generatedPictures.get(asset.id))storeAssetImage(asset,type,url);
     if(episodeAssets(ep.analysis).every(pictureReady))ep.unlocked=2;
     $('json').textContent=JSON.stringify(ep.analysis,null,2);
     $('demoDialog').close();
@@ -372,12 +505,12 @@ function openAssetOptions(ep,asset){
   };
 }
 
-function confirmAssetRemoval(ep,asset){
-  openDemoDialog('删除角色','<p>从本集移除「'+safeHtml(assetTitle(asset))+'」及其主图引用？</p>'+
+function confirmAssetRemoval(ep,asset,type){
+  openDemoDialog('删除'+type,'<p>从本集移除「'+safeHtml(assetTitle(asset))+'」及其主图引用？</p>'+
     '<button type="button" class="danger" id="removeAssetConfirm">确认删除</button>');
   $('removeAssetConfirm').onclick=()=>{
     if(ep.assetJob)return;
-    ep.analysis.characters=ep.analysis.characters.filter(item=>item!==asset);
+    ep.analysis[assetKeys[type]]=ep.analysis[assetKeys[type]].filter(item=>item!==asset);
     generatedPictures.delete(asset.id);
     pendingPictures.delete(asset.id);
     $('json').textContent=JSON.stringify(ep.analysis,null,2);
@@ -452,7 +585,9 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
   });
   const instruction='联合分析视频画面与原声音轨，禁止虚构。只输出简体中文 JSON：summary 字符串，shots 数组含 start、end（秒）、action；characters、scenes、objects 各为数组，包含 name、description，角色可加 englishName 和 referenceTime（原片中角色清晰可见的秒数，只闻其声或看不清时填 null）；audio_cues 数组含 start、end、speaker、text（原对白）、english（英文翻译）、sound。没有的类用空数组。保留真实发型服装与关键道具，听不清的对白留空。总时长 '+duration+' 秒。';
   const assetInstructions='按以下三类资产模板提取 description。整份结果仍返回上述单个 JSON；模板中的数组格式只适用于对应分类。作品所选风格和比例优先。场景只写无人空间，人物及动作写入角色或镜头。作品风格：'+$('style').selectedOptions[0].textContent+'。图片比例：'+$('imageRatio').value+'。';
-  const messages=[{role:'user',content:[{type:'text',text:[instruction,assetInstructions,JSON.stringify(assetReferenceDocuments)].join('\n')},{type:'video_url',video_url:{url}}]}];
+  const known=[...assetLibrary.values()].filter(row=>row.url&&!row.standalone).map(({id,type,name,englishName,description})=>({id,type,name,englishName,description}));
+  const continuity='已知资产：'+JSON.stringify(known)+'。只提取本集实际出现的资产；若根据画面与上下文确认是同一角色、场景或道具，在该项 libraryId 填对应 id，沿用其名称。不同人物或不同地点不要合并。';
+  const messages=[{role:'user',content:[{type:'text',text:[instruction,assetInstructions,continuity,JSON.stringify(assetReferenceDocuments)].join('\n')},{type:'video_url',video_url:{url}}]}];
   let response;
   try {
     response = await fetch(endpoint, {
@@ -504,7 +639,7 @@ async function analyzeFilm({endpoint, model, key},title,file,duration) {
     audio_cues:analysis.audio_cues.filter(validRange).map(cue=>({...range(cue),speaker:clean(cue.speaker),text:clean(cue.text),english:clean(cue.english),sound:clean(cue.sound)}))};
   for(const group of Object.values(assetKeys)){
     normalized[group]=analysis[group].filter(item=>valid(item?.name)&&valid(item.description)).map(item=>({
-      id:crypto.randomUUID(),name:item.name,description:item.description,englishName:clean(item.englishName),
+      id:crypto.randomUUID(),name:item.name,description:item.description,libraryId:clean(item.libraryId),aliases:(Array.isArray(item.aliases)?item.aliases:String(item.aliases||'').split(/[,，、]/)).filter(valid),englishName:clean(item.englishName),
       referenceTime:group==='characters'&&Number.isFinite(item.referenceTime)&&item.referenceTime>=0&&item.referenceTime<duration
         ?item.referenceTime:null
     }));
@@ -574,6 +709,7 @@ $('parse').onclick = async () => {
     ep.analysis=result;
     for(const clip of ep.clips)clip.prompt=null;
     ep.unlocked=episodeAssets(result).length?1:2;
+    syncLibraryImages();
     if(ep!==currentEpisode()){saveProject();return;}
     $('json').textContent = JSON.stringify(ep.analysis, null, 2);
     $('jsonToggle').disabled=$('downloadAnalysis').disabled=false;
@@ -620,7 +756,8 @@ function assetImagePrompt(asset, type, style, ratio){
     '沿用原片发型、发长、发色及束发方式。五官与发型描述仅用于左列头像，右列服装从空领口画到鞋底。'
   ].join('\n\n');
 }
-$('generateAssets').onclick = async () => {
+$('generateAssets').onclick=()=>generateAssetImages();
+async function generateAssetImages(singleAsset){
   if(assetBatchRunning)return;
   const ep=currentEpisode(),service=mediaServices.image;
   if(!ep)return;
@@ -635,8 +772,9 @@ $('generateAssets').onclick = async () => {
   showAsset();
   try {
     const groups=ep.analysis||ep.source;
-    for(const asset of episodeAssets(groups)) {
-      if(pictureReady(asset))continue;
+    syncLibraryImages();
+    for(const asset of singleAsset?[singleAsset]:episodeAssets(groups)) {
+      if(!singleAsset&&pictureReady(asset))continue;
       const pending=pendingPictures.get(asset.id);
       const task=sameService(pending?.service,service)&&!pending.terminal ? {...pending,service} :
         {service,order:crypto.randomUUID(),prompt:assetImagePrompt(asset,groups.characters.includes(asset)?'角色':groups.scenes.includes(asset)?'场景':'道具',style,ratio),ratio};
@@ -647,7 +785,8 @@ $('generateAssets').onclick = async () => {
       };
       progress('正在请求图片服务…');
       try{
-        generatedPictures.set(asset.id,await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress));
+        const url=await mediaProviders.image(service,task.prompt,task.ratio,task,saveProject,progress);
+        storeAssetImage(asset,Object.keys(assetKeys).find(type=>groups[assetKeys[type]].includes(asset)),url);
       }catch(error){
         if(!task.id&&(error.code==='IMAGE_RATIO'||[400,404,422].includes(error.status)))pendingPictures.delete(asset.id);
         throw error;
@@ -856,12 +995,7 @@ document.addEventListener('click',event=>{
       $('generateAssets').click();
     };
   }else if(Object.hasOwn(assetKeys,action)){
-    state.type=action;
-    if((currentEpisode()?.unlocked??0)<1){
-      openDemoDialog(action+'资产','<p>请先上传并解析本集原片。</p>');
-      return;
-    }
-    showStep(1);
+    showAssetLibrary(action);
   }else if(action==='bills'){
     openDemoDialog('星核账单','<p>调用费用与结算记录请到供应商账号后台查看。</p>');
   }else{

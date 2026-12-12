@@ -21,3 +21,7 @@
 **片段编辑｜Seedance 2.5 Flash 选择 FY**　官方满血版先查 GET /openapi/v1/seedance/models?include_routes=true。2.5 Flash 选择 FY，编码为 doubao-seedance-2-5-flash-261115，支持 480p 或 720p。官方满血版 2.0 Fast 继续选 HS。数字线路 ID 以当前账号目录为准。
 
 **参考素材与视频查单**　在所选 FY 线路分别提交参考图、参考视频合规，取得 ACTIVE 后使用完整 asset_uri。生成时 model 和 model_key 填同一目录编码，参考视频总时长以毫秒填写。按目录线路提交后，用 GET /openapi/v1/seedance/tasks/{taskId} 查视频，成功时读取 content.video_url。详见原手册第 76–79 页。
+
+### 已生成视频的尾帧接续
+
+Seedance 新任务请求返回尾帧，并随工程保存视频任务号和尾帧地址。打开接续弹窗会自动准备上一段的尾帧。有些历史生成结果只有带有效期的视频地址。浏览器优先直接读取成片，遇到跨域限制时可通过同一台电脑的媒体读取服务获取视频。运行 `python3 media-reader.py` 启动该服务，它只在 127.0.0.1:18769 监听，只向本项目 GitHub Pages 所在源提供指定火山存储主机的签名视频，不接收供应商密钥。过期且缺少任务号的旧地址无法通过此服务续签。

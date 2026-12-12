@@ -134,6 +134,7 @@ const mediaProviders = (() => {
     if(firstFrame)content.push({type:'image_url',role:'first_frame',image_url:{url:firstFrame}});
     else if(referenceVideo)content.push({type:'video_url',role:'reference_video',video_url:{url:referenceVideo}});
     const payload = {model:service.model, content, ratio, duration};
+    if(/seedance/i.test(service.model))payload.return_last_frame=true;
     if(service.star) Object.assign(payload,{model_key:service.model,resolution:'720p',generate_audio:true});
     const path = service.star ? 'generations' : 'contents/generations/tasks';
     const response = await request(service,path,payload);
@@ -147,7 +148,7 @@ const mediaProviders = (() => {
     const response = await request(service,path+encodeURIComponent(id));
     const result = response.data ?? response;
     const url = httpsMedia(result.content?.video_url || result.video_url);
-    if (url) return {url};
+    if (url) return {url,tailFrameUrl:httpsMedia(result.content?.last_frame_url||result.last_frame_url)};
     if (['failed','expired','cancelled','canceled'].includes(result.status)) return {failed:true};
     return {};
   }

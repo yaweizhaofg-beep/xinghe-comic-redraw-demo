@@ -64,8 +64,7 @@ async function assembleFilm(parts,onProgress){
         if(Number.isInteger(data.request)){
           const part=parts[data.request];
           try{
-            const response=await fetch(part.url);
-            if(!response.ok)throw Error('HTTP '+response.status);
+            const response=await readGeneratedVideo(part.url);
             const input=await response.arrayBuffer();
             worker.postMessage(input,[input]);
           }catch(error){reject(Error(part.label+'：无法读取转绘视频（'+error.message+'）'));}

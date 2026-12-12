@@ -1,11 +1,18 @@
 'use strict';
-async function readTailFrame(videoUrl){
-  let video=videoUrl;
-  if(!(video instanceof Blob)){
-    const response=await fetch(videoUrl).catch(()=>{throw Error('浏览器无法下载上一段成片。可在备用来源中选择已下载的上一段转绘视频。');});
-    if(!response.ok)throw Error('读取上一段转绘视频失败（HTTP '+response.status+'）');
-    video=await response.blob();
+async function readGeneratedVideo(url){
+  let response;
+  try{response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer'});}catch{}
+  if(response?.ok)return response.blob();
+  if(new URL(url).hostname==='ark-acg-cn-beijing.tos-cn-beijing.volces.com'){
+    try{
+      response=await fetch('http://127.0.0.1:18769/video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),credentials:'omit',referrerPolicy:'no-referrer'});
+      if(response.ok)return response.blob();
+    }catch{}
   }
+  throw Error('无法读取供应商成片'+(response?'（HTTP '+response.status+'）':'，请检查成片链接有效期和媒体读取服务')+'。');
+}
+async function readTailFrame(videoUrl){
+  const video=videoUrl instanceof Blob?videoUrl:await readGeneratedVideo(videoUrl);
   const source=await video.arrayBuffer();
   await loadSplitEngine();
   async function extract({data:{source,packed}}){
@@ -46,7 +53,7 @@ async function firstFrameFor(service,videoUrl,onProgress){
   onProgress?.('正在申请尾帧上传权限…');
   const auth=await fetch(new URL('/openapi/plugin/v1/assets/upload-sts',service.endpoint),{
     method:'POST',headers:{'X-API-KEY':service.key},credentials:'omit',redirect:'error'
-  }).catch(()=>{throw Error('无法连接星核素材授权接口，可在备用来源中填写尾帧图片直链。');});
+  }).catch(()=>{throw Error('无法连接星核素材授权接口，请稍后重试。');});
   if(!auth.ok)throw Error('获取星核尾帧上传权限失败（HTTP '+auth.status+'）');
   const {data:d}=await auth.json();
   if(!d?.securityToken||!d.uploadPrefix)throw Error('星核未返回有效的素材上传凭证。');
@@ -72,7 +79,7 @@ async function firstFrameFor(service,videoUrl,onProgress){
   for(const [name,value] of Object.entries({...fields,policy,'x-oss-signature':hex(secret)}))form.append(name,value);
   form.append('file',frame,'tail.png');
   onProgress?.('正在上传上一段尾帧…');
-  const uploaded=await fetch(host,{method:'POST',body:form,credentials:'omit',redirect:'error'}).catch(()=>{throw Error('浏览器无法上传尾帧，可在备用来源中填写尾帧图片直链。');});
+  const uploaded=await fetch(host,{method:'POST',body:form,credentials:'omit',redirect:'error'}).catch(()=>{throw Error('浏览器无法上传尾帧，请稍后重试。');});
   if(!uploaded.ok)throw Error('尾帧上传失败（HTTP '+uploaded.status+'）');
   return (d.publicUrlBase||host).replace(/\/$/,'')+'/'+key.split('/').map(encodeURIComponent).join('/');
 }

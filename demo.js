@@ -834,21 +834,24 @@ function referenceDialog(confirm){
     const waiting=Boolean(source.videoTask);
     const canContinue=previous.ready&&!waiting&&!source.videoJob;
     const message=waiting?'正在等待视频任务 '+source.videoTask.id+' 的结果。':
-      source.videoJob?'正在处理，请稍后再试。':previous.ready?'的转绘尾帧将作为本段首帧。':
+      source.videoJob?'正在处理，请稍后再试。':previous.ready?'的转绘成片已就绪。':
       previous.url?'的上游成片已更换，请先更新接续片段。':'尚无转绘视频，请先完成该片段。';
     openDemoDialog('接续上一段生成','<p>'+safeHtml(previous.label+' '+message)+'</p>'+
       (waiting?'<button id="queryPreviousVideo">查询上一段任务</button>':'')+
       '<button class="primary" id="confirmDemoVideo">接续生成</button><p id="demoReferenceStatus" role="status"></p>');
     $('confirmDemoVideo').disabled=!canContinue;
     $('confirmDemoVideo').onclick=generateDemoVideo;
-    if(canContinue&&mediaServices.video){
-      const submit=$('confirmDemoVideo'),status=$('demoReferenceStatus');
-      submit.disabled=true;
-      status.textContent='正在自动准备上一段尾帧…';
-      preparePreviousFrame(previous,mediaServices.video,msg=>{status.textContent=msg;})
-        .then(()=>{status.textContent='尾帧已就绪，点击接续生成即可提交。';})
-        .catch(error=>{status.textContent=error.message;})
-        .finally(()=>{submit.disabled=false;});
+    if(canContinue){
+      const mode=document.createElement('select');
+      mode.id='continuityMode';
+      mode.add(new Option('视频直链接续','video'));
+      mode.add(new Option('精确尾帧接续','frame'));
+      mode.value=source.tailFrameUrl?'frame':'video';
+      const label=document.createElement('label');
+      label.className='field';label.textContent='接续方式';label.append(mode);
+      $('confirmDemoVideo').before(label);
+      const describe=()=>{$('demoReferenceStatus').textContent=mode.value==='video'?'直接将上一段成片链接送给视频模型，参考末尾画面继续动作。':'自动取上一段最后一帧作为本段首帧。';};
+      mode.onchange=describe;describe();
     }
     if(waiting){
       const button=$('queryPreviousVideo');
@@ -1200,17 +1203,28 @@ async function generateDemoVideo(){
   };
   update('正在提交视频任务…');
   try {
-    let firstFrame;
+    let firstFrame,referenceVideo=link,videoPrompt=prompt;
     if(previous){
-      update('正在提取'+previous.label+'的尾帧…');
-      firstFrame=await preparePreviousFrame(previous,service,update);
+      if($('continuityMode')?.value==='video'){
+        referenceVideo=previous.url;
+        const task=previous.clip.completedTask;
+        if(task&&sameService(task.service,service)){
+          update('正在获取最新成片直链…');
+          const result=await mediaProviders.queryVideo(service,task.id).catch(()=>null);
+          referenceVideo=result?.url||referenceVideo;
+        }
+        videoPrompt='参考视频是上一段已完成的成片。从它的最后一个画面继续动作，保持人物、站位和镜头连续，只生成以下新片段。\n'+prompt;
+      }else{
+        update('正在提取'+previous.label+'的尾帧…');
+        firstFrame=await preparePreviousFrame(previous,service,update);
+      }
       const fresh=filmParts();
       const before=fresh[fresh.findIndex(part=>part.clip===ep)-1];
       if(!before?.ready||before.clip.videoTask||before.clip.videoJob||before.url!==previous.url)throw Error('上一段已变动，请重新提交。');
-      update('正在提交首帧接续任务…');
+      update(firstFrame?'正在提交首帧接续任务…':'正在提交上一段成片直链…');
     }
     ep.referenceVideoUrl=link;
-    const id=await mediaProviders.submitVideo(service,prompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),link,firstFrame);
+    const id=await mediaProviders.submitVideo(service,videoPrompt,$('videoRatio').value,refs,Math.max(4,Math.ceil(ep.end-ep.start)),referenceVideo,firstFrame);
     ep.videoTask={id,service:publicService(service),linkedFrom:previous?.url};
     if(submit.isConnected)$('demoDialog').close();
     update('已提交任务 '+id+'，点击「刷新任务」查询结果。');
